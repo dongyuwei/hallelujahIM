@@ -58,7 +58,7 @@ static const CGFloat kMaxTableHeight = 160;
 - (instancetype)init {
     self = [super initWithWindow:nil];
     if (self) {
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 460)
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 490)
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
@@ -108,6 +108,11 @@ static const CGFloat kMaxTableHeight = 160;
     NSButton *enablePinyin = [NSButton checkboxWithTitle:@"Enable pinyin (Rime) input" target:self action:@selector(togglePinyin:)];
     enablePinyin.state = [preference boolForKey:@"enablePinyinInput"] ? NSControlStateValueOn : NSControlStateValueOff;
 
+    NSButton *leftShiftSwitch = [NSButton checkboxWithTitle:@"Use left Shift to switch input modes"
+                                                     target:self
+                                                     action:@selector(toggleLeftShiftSwitch:)];
+    leftShiftSwitch.state = [preference boolForKey:@"enableLeftShiftInputModeSwitch"] ? NSControlStateValueOn : NSControlStateValueOff;
+
     NSPopUpButton *pinyinPosition = [[NSPopUpButton alloc] init];
     for (NSInteger n = [PinyinCandidateRows minPosition]; n <= [PinyinCandidateRows maxPosition]; n++) {
         [pinyinPosition addItemWithTitle:[NSString stringWithFormat:@"%ld", (long)n]];
@@ -127,8 +132,8 @@ static const CGFloat kMaxTableHeight = 160;
     NSView *positionRow = [self formRowWithControl:pinyinPosition label:@"Pinyin raw input candidate position"];
 
     NSStackView *stack = [NSStackView stackViewWithViews:@[
-        prefsHeader, showTranslation, commitWithSpace, columnsRow, skinRow, enablePinyin, positionRow, subsHeader, hint, scroll, fieldRow,
-        _removeButton
+        prefsHeader, showTranslation, commitWithSpace, columnsRow, skinRow, enablePinyin, leftShiftSwitch, positionRow, subsHeader, hint,
+        scroll, fieldRow, _removeButton
     ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
@@ -262,6 +267,10 @@ static const CGFloat kMaxTableHeight = 160;
         // Button actions run on the main queue, same as the launch path.
         startRimeEngine();
     }
+}
+
+- (void)toggleLeftShiftSwitch:(NSButton *)sender {
+    [preference setBool:sender.state == NSControlStateValueOn forKey:@"enableLeftShiftInputModeSwitch"];
 }
 
 - (void)choosePinyinPosition:(NSPopUpButton *)sender {

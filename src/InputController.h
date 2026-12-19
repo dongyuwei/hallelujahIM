@@ -6,7 +6,7 @@
 @class MarkedTextState;
 @class PinyinCandidateRows;
 
-// The three input modes the right-Command key cycles through, in cycle order
+// The three input modes the mode-switch key cycles through, in cycle order
 // (each value one step further than the previous): intelligent English ->
 // pinyin (skipped unless the enablePinyinInput preference is on) ->
 // traditional English.

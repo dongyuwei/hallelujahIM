@@ -3,6 +3,7 @@
 #import "CandidatePanel.h"
 #import "InputApplicationDelegate.h"
 #import "InputController.h"
+#import "InputModeSwitch.h"
 #import "MarkedTextState.h"
 #import "PinyinCandidateRows.h"
 #import "PinyinSegmenter.h"
@@ -17,7 +18,7 @@ extern RimeEngine *rimeEngine;
 
 typedef NSInteger KeyCode;
 static const KeyCode KEY_RETURN = 36, KEY_SPACE = 49, KEY_DELETE = 51, KEY_ESC = 53, KEY_ARROW_DOWN = 125, KEY_ARROW_UP = 126,
-                     KEY_ARROW_LEFT = 123, KEY_ARROW_RIGHT = 124, KEY_RIGHT_COMMAND = 54;
+                     KEY_ARROW_LEFT = 123, KEY_ARROW_RIGHT = 124;
 
 static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     NSUInteger strongCount = 0;
@@ -73,9 +74,8 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
             return YES;
         }
 
-        // Right Command key: cycle between hallelujah-english, raw-english
-        // and pinyin input modes.
-        if (modifiers == 0 && _lastEventTypes[1] == NSEventTypeFlagsChanged && event.keyCode == KEY_RIGHT_COMMAND) {
+        if (ShouldSwitchInputModeOnFlagsChanged(event.type, modifiers, _lastEventTypes[1], _lastModifiers[1], event.keyCode,
+                                                [preference boolForKey:@"enableLeftShiftInputModeSwitch"])) {
             [self cycleInputMode:sender];
         }
         break;
@@ -94,11 +94,11 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
         }
 
         if (modifiers & NSEventModifierFlagOption) {
-            return false;
+            break;
         }
 
         if (modifiers & NSEventModifierFlagControl) {
-            return false;
+            break;
         }
 
         handled = [self onKeyEvent:event client:sender];
@@ -114,7 +114,8 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     return handled;
 }
 
-// Right Command cycles: hallelujah-english -> pinyin -> raw-english -> back.
+// Right Command (or left Shift when enabled) cycles: hallelujah-english ->
+// pinyin -> raw-english -> back.
 // Pinyin is skipped unless the enablePinyinInput preference is on. Switching
 // away from a composing mode flushes what was typed so nothing is lost:
 // hallelujah-english commits its buffered word, pinyin flushes Rime's

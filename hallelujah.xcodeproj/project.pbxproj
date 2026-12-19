@@ -48,6 +48,7 @@
 		A11122233319 /* TestPinyinSegmenter.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233421 /* TestPinyinSegmenter.m */; };
 		A11122233315 /* TestCandidateTheme.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233414 /* TestCandidateTheme.m */; };
 		A11122233316 /* PreferencesWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233418 /* PreferencesWindowController.m */; };
+		A11122233320 /* TestInputModeSwitch.mm in Sources */ = {isa = PBXBuildFile; fileRef = A11122233422 /* TestInputModeSwitch.mm */; };
 		DCF77A16FF93189F6E0F9759 /* Pods_hallelujah.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5FB0BF03D3169932092E2A73 /* Pods_hallelujah.framework */; };
 		E93074B70A5C264700470842 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E93074B60A5C264700470842 /* InputMethodKit.framework */; };
 		F102C5A61F487DE80005B03F /* words_with_frequency_and_translation_and_ipa.sqlite3 in Resources */ = {isa = PBXBuildFile; fileRef = F102C5A51F487DE80005B03F /* words_with_frequency_and_translation_and_ipa.sqlite3 */; };
@@ -144,6 +145,8 @@
 		A11122233419 /* PinyinSegmenter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PinyinSegmenter.h; path = src/PinyinSegmenter.h; sourceTree = "<group>"; };
 		A11122233420 /* PinyinSegmenter.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PinyinSegmenter.m; path = src/PinyinSegmenter.m; sourceTree = "<group>"; };
 		A11122233421 /* TestPinyinSegmenter.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = TestPinyinSegmenter.m; sourceTree = "<group>"; };
+		A11122233422 /* TestInputModeSwitch.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = TestInputModeSwitch.mm; sourceTree = "<group>"; };
+		A11122233423 /* InputModeSwitch.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = InputModeSwitch.h; path = src/InputModeSwitch.h; sourceTree = "<group>"; };
 		A9D7E75BEAC2280E777E4B6F /* Pods-Tests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Tests.release.xcconfig"; path = "Pods/Target Support Files/Pods-Tests/Pods-Tests.release.xcconfig"; sourceTree = "<group>"; };
 		C821F631E5B6762735CA76CB /* Pods-hallelujah.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-hallelujah.release.xcconfig"; path = "Pods/Target Support Files/Pods-hallelujah/Pods-hallelujah.release.xcconfig"; sourceTree = "<group>"; };
 		C82BE1A7E1A45D2695354D87 /* Pods-Tests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Tests.debug.xcconfig"; path = "Pods/Target Support Files/Pods-Tests/Pods-Tests.debug.xcconfig"; sourceTree = "<group>"; };
@@ -195,6 +198,7 @@
 				F102C5A91F4882C80005B03F /* main.mm */,
 				F1CDA2A41B55180A005086C6 /* InputController.h */,
 				F102C5AB1F4882D30005B03F /* InputController.mm */,
+				A11122233423 /* InputModeSwitch.h */,
 				A11122233404 /* CandidatePanelState.h */,
 				A11122233401 /* CandidatePanelState.m */,
 				A11122233405 /* CandidatePanel.h */,
@@ -295,6 +299,7 @@
 				A11122233409 /* TestMarkedTextState.mm */,
 				A11122233412 /* TestPinyinCandidateRows.mm */,
 				A11122233421 /* TestPinyinSegmenter.m */,
+				A11122233422 /* TestInputModeSwitch.mm */,
 				A11122233414 /* TestCandidateTheme.m */,
 				3802CD7D22CE034100A7E2F9 /* Info.plist */,
 			);
@@ -544,6 +549,7 @@
 				A11122233319 /* TestPinyinSegmenter.m in Sources */,
 				A11122233314 /* CandidateTheme.m in Sources */,
 				A11122233315 /* TestCandidateTheme.m in Sources */,
+				A11122233320 /* TestInputModeSwitch.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

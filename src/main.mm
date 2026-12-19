@@ -67,6 +67,7 @@ void initPreference() {
         @"gridCandidateColumns" : @(kCandidateGridDefaultColumns),
         @"candidatePanelSkin" : @"matrix",
         @"enablePinyinInput" : @NO,
+        @"enableLeftShiftInputModeSwitch" : @NO,
         @"pinyinRawInputCandidatePosition" : @(2)
     };
     [preference registerDefaults:defaultPrefs];

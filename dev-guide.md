@@ -82,7 +82,7 @@ This input method uses two SQLite databases, queried via FMDB (SQLite wrapper):
 
 2. **Pinyin engine (librime)**: the pinyin input mode is powered by [librime](https://github.com/rime/librime)
    - Uses the luna_pinyin (朙月拼音) schema, Simplified Chinese output by default (OpenCC t2s)
-   - Cycle into pinyin mode via right Command key
+   - Cycle into pinyin mode via right Command key, or via left Shift when the `enableLeftShiftInputModeSwitch` preference is on
    - Schema and dictionary data live in the app bundle at `Contents/SharedSupport/rime-data/`
    - Deployment runs automatically on first launch (artifacts go to `~/Library/Application Support/hallelujah/rime/`)
    - librime is a prebuilt universal library, downloaded and embedded via `scripts/get-librime.sh`
