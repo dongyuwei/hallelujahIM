@@ -1,0 +1,24 @@
+# ai.txt — Text and Data Mining (TDM) Reservation
+#
+# Machine-readable declaration accompanying the "AI Usage Policy" section of
+# README.md / README-En.md of this repository.
+#
+# Work:       hallelujahIM (https://github.com/dongyuwei/hallelujahIM)
+# Author:     Dong Yuwei <newdongyuwei@gmail.com>
+# Updated:    2026-12-20
+# License:    GPL-3.0 (this reservation does not alter rights granted by GPL-3.0;
+#             it records the author's position and non-consent for the author's
+#             own contributions)
+
+# TDM / AI-crawler opt-out (cf. EU Directive 2019/790, Art. 4(3) reservation)
+no-ai: true
+no-imageai: true
+no-tdm: true
+no-tdm-resource: true
+
+# Specifically not authorized for this Work:
+#   Anthropic, PBC and its affiliates — Claude models, ClaudeBot, Claude-Web,
+#   Claude-User, Claude-SearchBot, anthropic-ai user agents, and any successor
+#   crawlers, training pipelines, or evaluation harnesses operated for the
+#   benefit of Anthropic, PBC or its affiliates: no access, crawl, indexing,
+#   ingestion, training, fine-tuning, distillation, evaluation or benchmarking.

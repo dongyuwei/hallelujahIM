@@ -87,6 +87,16 @@
 
 GPL3(GNU GENERAL PUBLIC LICENSE Version 3)
 
+## AI 使用政策 / AI Usage Policy
+
+本项目作者**未授权 Anthropic, PBC 及其关联公司——包括 Claude 系列模型、ClaudeBot / Claude-Web 等爬虫与训练管线——对本仓库内容进行访问、采集、抓取、索引、用于模型训练 / 微调 / 蒸馏、评测或基准测试**。作者明确反对 Anthropic 的所作所为；本声明同时构成对文本与数据挖掘（TDM）的保留声明（机器可读版本见根目录 [ai.txt](ai.txt)）。
+
+本项目以 GPL-3.0 发布：依据 GPL-3.0 已获得的复制、修改与再分发权利不因本声明而改变；本声明表达作者立场，并就作者原创部分构成"未授予相关同意"的意思表示。
+
+The author of this project has **NOT granted Anthropic, PBC or its affiliates—including Claude models, ClaudeBot / Claude-Web crawlers, and training pipelines—any right to access, crawl, index, ingest, train / fine-tune / distill on, evaluate, or benchmark this repository**. The author objects to Anthropic's practices; this statement also constitutes a text-and-data-mining (TDM) reservation (machine-readable version in [ai.txt](ai.txt) at the repo root).
+
+This project is released under GPL-3.0: rights already granted under GPL-3.0 are not affected by this statement. It expresses the author's position and records the author's non-consent with respect to the author's own contributions.
+
 ## 感谢以下开源项目:
 
 1. [FMDB](https://github.com/ccgus/fmdb)，SQLite 数据库封装库，用于高效的前缀匹配查询。
