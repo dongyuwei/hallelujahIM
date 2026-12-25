@@ -32,8 +32,10 @@ hallelujahIM is an English input method for macOS with auto-suggestions, spell c
 - Android: https://github.com/dongyuwei/Hallelujah-Android
 
 2. Open the downloaded `.pkg` installer and follow the prompts (installs per-user into `~/Library/Input Methods/` for the installing user without root, and attempts to register/enable/select it). On macOS 26 and later, Apple blocks persistent auto-registration/enablement for **unnotarized** third-party input methods: if Hallelujah does not appear in the input menu right away, **log out and back in** (the login scan persists registration) or add it manually as described in step 3.
-3. On macOS 14 and later, go to `System Settings` → `Keyboard` → `Input Sources` → `+` → `English` and add `Hallelujah` if it is not listed yet.
+3. On macOS 14 and later, go to `System Settings` → `Keyboard` → `Input Sources` → `+` → `English` and add `Hallelujah` if it is not listed yet. Because current builds are **not signed with a Developer ID certificate and not notarized by Apple**, macOS restricts silent persistent registration/enablement; after a first install or upgrade it is normal to need to **log out and back in and remove (`-`) then re-add (`+`) Hallelujah once** in Input Sources.
 4. Switch to Hallelujah from the input menu.
+
+> **Legacy install location (`/Library/Input Methods`):** Older releases installed into the system-wide `/Library/Input Methods/hallelujah.app`; new builds install per-user into `~/Library/Input Methods/`. Scripts remove or unregister the old system copy when possible and print a warning if it is root-owned and still left behind. If both copies coexist (causing duplicate menu entries), remove the old one manually with `sudo rm -rf "/Library/Input Methods/hallelujah.app"`.
 
 > **⚠️ Note:** Because this app is not distributed through the App Store and is not signed/notarized with a Developer ID, macOS will show a security warning when you open the .pkg installer. How to get past it depends on your macOS version:
 > - macOS 14 and earlier: right-click the hallelujah .pkg installer and choose `Open` to start the installation.

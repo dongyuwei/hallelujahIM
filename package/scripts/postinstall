@@ -51,6 +51,13 @@ as_target_user() {
     fi
 }
 
+if [ -d "/Library/Input Methods/hallelujah.app" ]; then
+    as_target_user /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+        -u "/Library/Input Methods/hallelujah.app" >/dev/null 2>&1 || true
+    echo "hallelujah postinstall: WARNING legacy /Library/Input Methods/hallelujah.app still exists and needs sudo to remove."
+    echo "It may cause duplicate input menu entries; remove it with: sudo rm -rf \"/Library/Input Methods/hallelujah.app\""
+fi
+
 if as_target_user "${APP_BIN}" --install; then
     as_target_user "${APP_BIN}" --enable || true
     as_target_user "${APP_BIN}" --select || true

@@ -38,9 +38,11 @@
 
 2. 打开下载后的 hallelujah .pkg 文件，会按“仅当前用户”方式安装到 `~/Library/Input Methods/`（无需 root，也不会安装到系统目录），安装后会尝试自动注册、启用。注意：macOS 26 及以上对**未做 Developer ID 公证**的第三方输入法限制自动持久注册/启用——若安装后未自动出现在输入法菜单中，请**退出当前用户重新登录**（登录扫描会持久化注册），或按下方提示在 Input Sources 中手动 `+` 添加 Hallelujah。
 
-> **⚠️ Attention:** Mac系统如果本输入法不能正常使用，请退出当前用户重新登录，在 Input source 中手动删除再重新添加 Hallelujah 输入法.
+> **⚠️ Attention:** 当前版本没有做 **Developer ID 开发者签名和 Apple 公证（notarization）**，macOS（尤其是 macOS 14+ 以及 macOS 26 及以上）因此限制第三方输入法的静默自动注册与启用持久化。所以目前**首次安装或更新后，如果输入法不能正常使用或切换不出来，通常需要退出当前用户重新登录一次，并在 Input Sources 中手动 `-` 删除再 `+` 添加一次 Hallelujah**（让系统重新写入持久启用列表）。后续如果采用 Developer ID 签名并通过 Apple 公证，这类手动干预的限制才能消除。
 
-> **⚠️ Attention:** macOS 14 以上系统用户需要在 Input source 中手动添加 Hallelujah 输入法：
+> **⚠️ 老用户迁移说明：** 早期版本默认装在系统目录 `/Library/Input Methods/hallelujah.app`，现在改为装到当前用户目录 `~/Library/Input Methods/`。安装脚本会自动尝试清理 `/Library` 下的旧副本并从 LaunchServices 注销旧路径；如果旧副本属主是 root 导致脚本无法删除（脚本不会为此弹出 sudo 提权），终端或安装日志会给出提示，请执行一次 `sudo rm -rf "/Library/Input Methods/hallelujah.app"` 清掉旧包，避免菜单里出现两个 Hallelujah 或切到旧版本。
+
+> **⚠️ Attention:** macOS 14 以上系统用户需要在 Input source 中手动添加 Hallelujah 输入法（同样源于上述未做 Developer ID 公证的系统限制）：
 <img width="651" alt="image" src="https://github.com/user-attachments/assets/f68fbe99-f62b-496d-9233-3de6f1ad2f87" />
 <img width="550" height="373" alt="image" src="https://github.com/user-attachments/assets/0f5bb3d1-82f5-4759-a8e7-b91e5f3865d7" />
 

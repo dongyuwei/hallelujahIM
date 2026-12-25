@@ -49,8 +49,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 pkill -9 -x hallelujah 2>/dev/null || true
 
-# Unregister stale hallelujah.app copies (e.g. DerivedData or /tmp builds) so only
-# the installed bundle is registered in LaunchServices.
+LEGACY_SYSTEM_APP="/Library/Input Methods/hallelujah.app"
+if [ -d "${LEGACY_SYSTEM_APP}" ]; then
+    rm -rf "${LEGACY_SYSTEM_APP}" 2>/dev/null || true
+fi
+
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [ -x "${LSREGISTER}" ]; then
     "${LSREGISTER}" -dump 2>/dev/null \
@@ -63,6 +66,12 @@ if [ -x "${LSREGISTER}" ]; then
             fi
         done
     "${LSREGISTER}" -f "${TARGET_APP}" 2>/dev/null || true
+fi
+
+if [ -d "${LEGACY_SYSTEM_APP}" ]; then
+    echo "WARNING: legacy system-wide bundle still exists at ${LEGACY_SYSTEM_APP} (owned by root)." >&2
+    echo "Having both /Library and ~/Library copies causes duplicate menu items; remove the old one with:" >&2
+    echo "  sudo rm -rf \"${LEGACY_SYSTEM_APP}\"" >&2
 fi
 
 "${APP_BIN}" --install
