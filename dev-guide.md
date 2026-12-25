@@ -12,7 +12,7 @@ Current builds target **macOS 13.5.2+** (`MACOSX_DEPLOYMENT_TARGET` is set expli
 
 Other build entry points:
 
-- `bash build.sh` — clean Release build (the same configuration CI packages). Fetches the pinned librime prebuild via `scripts/get-librime.sh` if missing.
+- `bash build.sh` — clean Release build using a fresh `/tmp/hallelujah/derived-data` DerivedData directory (avoids overriding `CONFIGURATION_BUILD_DIR`, which breaks Pods search subpaths), then copies `hallelujah.app` to `/tmp/hallelujah/build/release/` for packaging. Fetches the pinned librime prebuild via `scripts/get-librime.sh` if missing.
 - `sh dev.sh` — local development install into `/Library/Input Methods` (uses `sudo`, kills and reinstalls the local app).
 - `bash package/build-package.bash` — build the Release app and package the `.pkg` installer (`PKG_POSTINSTALL_ACTION=logout` sets the installer postinstall action).
 
