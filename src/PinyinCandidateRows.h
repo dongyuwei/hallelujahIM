@@ -35,6 +35,7 @@
                   rimeCandidates:(NSArray<NSString *> *)rimeCandidates
                 chineseLeadCount:(NSUInteger)chineseLeadCount
                preferredPosition:(NSInteger)preferredPosition NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
 
 // The rows to hand the candidate panel.
 @property(nonatomic, readonly) NSArray<NSString *> *rows;

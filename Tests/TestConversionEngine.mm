@@ -1,19 +1,28 @@
 
 #import "ConversionEngine.h"
+#import "FMDB.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <XCTest/XCTest.h>
 
 @interface TestConversionEngine : XCTestCase
 @property ConversionEngine *engine;
+@property NSString *supportDir;
+
 @end
 
 @implementation TestConversionEngine
 
 - (void)setUp {
-    self.engine = [ConversionEngine sharedEngine];
-    // The dictionaries are preloaded on a background queue at startup; wait so
-    // the assertions below see them.
+    self.supportDir =
+        [NSTemporaryDirectory() stringByAppendingPathComponent:[@"him-engine-test-" stringByAppendingString:[NSUUID UUID].UUIDString]];
+    self.engine = [[ConversionEngine alloc] initWithSupportDirectory:self.supportDir bundle:[NSBundle bundleForClass:[self class]]];
     [self.engine waitForPreparedData];
+}
+
+- (void)tearDown {
+    [self.engine waitForPreparedData];
+    self.engine = nil;
+    [[NSFileManager defaultManager] removeItemAtPath:self.supportDir error:nil];
 }
 
 - (void)testWordsStartsWith {
@@ -65,8 +74,7 @@
     XCTAssertEqual([self.engine wordsStartsWith:@"notaword" limit:5].count, 0U);
 }
 
-// The gate for English rows in the pinyin panel: only letters that cannot be
-// complete pinyin yield words, and only from four letters on.
+// Non-pinyin letters from four characters on can offer English completions.
 - (void)testEnglishCandidatesForNonPinyinInput {
     NSArray *hello = [self.engine englishCandidatesForNonPinyinInput:@"hello"];
     XCTAssertEqualObjects(hello.firstObject, @"hello");
@@ -117,8 +125,7 @@
     XCTAssertEqualObjects(right, (@[ @"right", @"rights", @"righteous" ]));
 }
 
-// Rime's abbreviations match almost any letters (including typos), so guesses
-// cannot wait for Rime to come up empty; five letters is the cut instead.
+// Pinyin spelling guesses are offered from five letters on.
 - (void)testSpellingSuggestionsForNonPinyinInput {
     NSArray *words = [self.engine spellingSuggestionsForNonPinyinInput:@"conectivity"];
     XCTAssertLessThanOrEqual(words.count, 3U);
@@ -270,7 +277,7 @@
     XCTAssertNotNil(self.engine.phonexEncoder);
 }
 
-// The wrapper around the JavaScriptCore function, including its nil guard.
+// phonexEncode wrapper around the JavaScriptCore function.
 - (void)testPhonexEncodeWrapper {
     [self.engine waitForPreparedData];
     XCTAssertEqualObjects([self.engine phonexEncode:@"test"], @"T23");
@@ -287,7 +294,8 @@
 // silently disappear for users who already had a copy. These tests pin the
 // contract that dictionary/build-sqlite.py and ConversionEngine must keep.
 - (NSString *)bundledDatabasePath {
-    NSString *path = [[NSBundle mainBundle] pathForResource:@"words_with_frequency_and_translation_and_ipa" ofType:@"sqlite3"];
+    NSString *path = [[NSBundle bundleForClass:[self class]] pathForResource:@"words_with_frequency_and_translation_and_ipa"
+                                                                      ofType:@"sqlite3"];
     XCTAssertNotNil(path, @"the app bundle must ship the words database");
     return path;
 }
@@ -309,18 +317,10 @@
     [db close];
 }
 
-// The probe once opened read-only, which fails on a WAL database (SQLite has to
-// create the -shm file). The failure is indistinguishable from an unset
-// version, so it reported 0 for a migrated database and made the app re-copy it
-// on every launch. Both journal modes have to read back correctly.
+// Read-write probe must read the schema version under both journal modes.
 - (void)testSchemaVersionProbeHandlesEveryJournalMode {
     for (NSString *mode in @[ @"DELETE", @"WAL" ]) {
-        NSString *path =
-            [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"schema-probe-%@.sqlite3", mode]];
-        NSFileManager *fileManager = [NSFileManager defaultManager];
-        [fileManager removeItemAtPath:path error:nil];
-        [fileManager removeItemAtPath:[path stringByAppendingString:@"-wal"] error:nil];
-        [fileManager removeItemAtPath:[path stringByAppendingString:@"-shm"] error:nil];
+        NSString *path = [self.supportDir stringByAppendingPathComponent:[NSString stringWithFormat:@"schema-probe-%@.sqlite3", mode]];
 
         FMDatabase *db = [FMDatabase databaseWithPath:path];
         XCTAssertTrue([db open]);
@@ -335,7 +335,26 @@
 }
 
 - (void)testSchemaVersionProbeReportsUnreadableDatabase {
-    XCTAssertEqual([ConversionEngine schemaVersionOfDatabaseAtPath:@"/nonexistent-hallelujah-test/nope.sqlite3"], -1);
+    NSString *missing = [self.supportDir stringByAppendingPathComponent:@"missing-dir/nope.sqlite3"];
+    XCTAssertEqual([ConversionEngine schemaVersionOfDatabaseAtPath:missing], -1);
+}
+
+- (void)testSubstitutionsAreCaseInsensitivePersistentAndRemovable {
+    [self.engine addSubstitution:@"YEM" value:@"you expand me"];
+    XCTAssertEqualObjects(self.engine.substitutions[@"yem"], @"you expand me");
+    XCTAssertEqualObjects(self.engine.allSubstitutions[@"yem"], @"you expand me");
+    XCTAssertTrue([[self.engine getCandidates:@"yem"] containsObject:@"you expand me"]);
+
+    [self.engine addSubstitution:@"yem" value:@"second expansion"];
+    XCTAssertEqual(self.engine.allSubstitutions.count, 1U);
+
+    ConversionEngine *reloaded = [[ConversionEngine alloc] initWithSupportDirectory:self.supportDir
+                                                                             bundle:[NSBundle bundleForClass:[self class]]];
+    XCTAssertEqualObjects([reloaded allSubstitutions][@"yem"], @"second expansion");
+
+    [self.engine removeSubstitution:@"YEM"];
+    XCTAssertEqual(self.engine.allSubstitutions.count, 0U);
+    XCTAssertFalse([[self.engine getCandidates:@"yem"] containsObject:@"second expansion"]);
 }
 
 @end

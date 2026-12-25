@@ -4,116 +4,139 @@ How to build, debug, test, and package hallelujahIM, plus notes on the internals
 
 ## Build
 
+Current builds target **macOS 13.5.2+** (`MACOSX_DEPLOYMENT_TARGET` is set explicitly on the project, both app targets and CocoaPods). The Tests target uses macOS 14.0 only to match the XCTest framework build version.
+
 1. `open hallelujah.xcworkspace` — open the workspace in Xcode, not `hallelujah.xcodeproj`.
 2. `command + b` to build.
-3. Copy the built input method into `/Library/Input\ Methods/` to test it.
+3. Copy the built input method into `/Library/Input Methods/` to test it.
 
 Other build entry points:
 
-- `sh build.sh` — clean Release build, the same one CI runs. It first fetches the pinned librime prebuild via `scripts/get-librime.sh`.
-- `sh dev.sh` — local development script.
-- `bash package/build-package.bash` — build the .pkg installer.
+- `bash build.sh` — clean Release build (the same configuration CI packages). Fetches the pinned librime prebuild via `scripts/get-librime.sh` if missing.
+- `sh dev.sh` — local development install into `/Library/Input Methods` (uses `sudo`, kills and reinstalls the local app).
+- `bash package/build-package.bash` — build the Release app and package the `.pkg` installer (`PKG_POSTINSTALL_ACTION=logout` sets the installer postinstall action).
+
+Dependency pinning: `Podfile.lock` and `Pods/` are committed, CI runs plain `pod install` without deleting the lockfile, and `MDCDamerauLevenshtein` is pinned to an exact git commit. librime prebuild and Rime data scripts verify pinned versions/SHA-256.
 
 ## Unit tests
 
-`sh unit-tests.sh` — fetches librime (same pinned prebuild) and runs the XCTest suite (workspace scheme `Tests`).
+`sh unit-tests.sh` — fetches librime if needed and runs `xcodebuild test` on workspace scheme `Tests`.
+
+The test bundle is **standalone** (no `TEST_HOST` / `BUNDLE_LOADER` and no dependency on building `hallelujah.app`): it compiles the non-`main.mm` sources directly and does not launch the input method process. Keep it that way — hosting tests inside `hallelujah.app` used to produce two copies of every `sharedEngine` singleton, initialize librime twice in one process and write to the developer's real Rime profile.
+
+Isolation rules to preserve when adding tests:
+
+- Never touch `~/Library/Application Support/hallelujah` from tests. Construct `ConversionEngine` with `initWithSupportDirectory:bundle:` pointing at a UUID temp directory and pass `[NSBundle bundleForClass:[self class]]` (in a hostless test process `NSBundle mainBundle` is Xcode's `xctest` tool, not `Tests.xctest`). Resources (`sqlite3`, `phonex.js`, `phonex_encoded_words.json`, `rime-data`) are copied into the Tests bundle.
+- Use an isolated `NSUserDefaults` suite (`initWithSuiteName:`) and remove its persistent domain in `tearDown`; never read/write `standardUserDefaults` for preference tests.
+- Rime tests share one process-initialized `RimeEngine` from `RimeTestSupport` backed by one UUID temp `userDataDir`. `RimeTestSupport` asserts the compiled schema/table/prism artifacts exist after deployment so a failed deployment fails tests immediately instead of falling back to another profile. Each test creates and destroys its own session.
+- `InputController` unit tests construct it with `initWithServices:` and drive `handleEvent:client:` with a mock client recording `insertText:` / `setMarkedText:` calls.
+
+Coverage includes pure state machines, panel layout/frame invariants and hit-testing, `InputController` commit/navigation/mode-switch/lifecycle behavior, conversion queries, schema version probes, substitutions CRUD/persistence, and real librime integration.
 
 ## Code style
 
-`sh format-code.sh` formats every source file under `src/` and `Tests/` with clang-format. Run it before opening a PR.
+`sh format-code.sh` formats Objective-C/C++ headers and sources (`.h`, `.m`, `.mm`) under `src/` and `Tests/` with clang-format (install clang-format yourself beforehand; it does not touch `phonex.js`). Per `AGENTS.md`, after code changes run in order:
+
+```bash
+sh format-code.sh
+sh unit-tests.sh
+bash build.sh
+```
 
 ## Debugging
 
-1. Add `NSLog()` calls at key or suspicious places.
-2. When there is no log output at all, check the crash reports — find them with `ls -l ~/Library/Logs/DiagnosticReports/ | grep hallelujah`.
-3. Think hard.
-4. Use a debug build and `Debug` → `Attach to Process by PID or Name...` in Xcode. It works, but Xcode reacts slowly; set breakpoints at well-chosen places. The heavy hammer, use only as a last resort.
-5. Automated tests (improving testability is an ongoing refactoring goal).
+1. Stream unified logs from a running input method process:
+   `log stream --info --predicate 'process == "hallelujah"'`
+   (Errors are also visible with `log show --last 10m --predicate 'process == "hallelujah"'`.)
+2. The input method menu shows `Version:` (`build-<sha>` plus `-dirty` for local uncommitted builds) and `Built:` timestamps so a reported build can be matched to a commit.
+3. Crash reports: `ls -lt ~/Library/Logs/DiagnosticReports/ | grep hallelujah`.
+4. librime logs go to `$TMPDIR/hallelujah.rime.log/` (`min_log_level` is `ERROR` by default; raise it temporarily in `RimeEngine.mm` when debugging Rime deployment/schema issues).
+5. In Xcode use `Debug` → `Attach to Process by PID or Name...` and enter `hallelujah`. Test manually in a **newly launched** TextEdit.app: existing host apps may keep a stale input-method connection and fail to activate a freshly installed bundle.
+6. Inspect preferences with `defaults read github.dongyuwei.inputmethod.hallelujahInputMethod`.
 
-## Candidate panel implementation
+## Architecture and dependency injection
 
-The candidate panel is drawn by the input method itself instead of the system `IMKCandidates`:
+`src/main.mm` starts application state in a fixed order:
 
-- `src/CandidatePanelState`: a pure navigation state machine with no AppKit dependency — grid expand/collapse, column cycling, row-window scrolling — fully covered by unit tests;
-- `src/CandidatePanel`: the `NSPanel` wrapper plus `drawRect` rendering, cursor positioning (below the caret, clamped to the screen), highlight, mouse-click commit, and the annotation (via `ConversionEngine`'s `getAnnotation`) drawn as a built-in bottom gloss row.
-- Rime supplies 50 candidates per page (`menu/page_size: 50`). The custom grid displays at most five rows at a time and moves `gridVisibleRowOffset` as keyboard navigation passes an edge. It does not use `NSScrollView` or draw a visible scrollbar; digits still select within the active row.
+1. Handle `--install` / `--deactivate` CLI modes early (without loading dictionaries).
+2. Create `InputServices.sharedServices`: owns the `NSUserDefaults` (`HIMRegisterDefaultPreferences` registers defaults), one `ConversionEngine`, one `RimeEngine`, and the single process-wide `CandidatePanel`.
+3. Apply saved grid columns/skin and load the `PreferencesMenu` nib (creating `InputApplicationDelegate`).
+4. Queue `startRimeEngineIfEnabled` on the main queue for when the run loop starts. librime deployment/maintenance is intentionally synchronous on the main queue for now, followed by `warmUpSession` so the first session schema load does not land on the first pinyin keystroke.
+5. Create `IMKServer` last, once preferences, services and menu exist, then run `NSApplication`.
 
-The grid navigation semantics (first-press expand, four-way navigation, in-row cycling) are inspired by [SwiftType](https://github.com/mgxv/SwiftType/)'s Grid Panel implementation. Thanks [mgxv](https://github.com/mgxv) for the great work!
+There are no C globals shared via `extern` for engine/panel/preferences. `InputController` holds four strong properties (`preferences`, `conversionEngine`, `rimeEngine`, `candidatePanel`) configured from `InputServices`; preference keys are string constants in `src/PreferenceKeys.h`.
+
+### Composition, modes and lifecycle
+
+- Three `InputMode` values cycle on modifier release: `HallelujahEnglish` → `Pinyin` → `RawEnglish`. `ShouldSwitchInputModeOnFlagsChanged` (`src/InputModeSwitch.h`) masks `modifierFlags` to Command/Shift only, so an active Caps Lock or Function flag does not block mode switching; holding Shift/Command with an intervening key down does not switch.
+- Switching away from `HallelujahEnglish` with buffered text commits it without an extra trailing space; switching away from Pinyin flushes Rime's raw input as plain text. If `enablePinyinInput` is off, cycling skips Pinyin.
+- Inline preedit deduplication uses `MarkedTextState` (`isCurrentForAttributedString:...` compares the full attributed string and selection range, so converted-range style changes are never skipped). `forgetMarkedText` is called on commit/reset so a repeated string after commit is still delivered.
+- `ESC`, `deactivateServer:` (focus loss, discarding uncommitted composition) and backspace down to an empty English buffer explicitly clear the client's marked text with an empty attributed string. `InputController` does not rely on `IMKInputController`'s `cancelComposition` / `originalString:` state, because preedit is managed directly via `setMarkedText:`.
+- `InputController` `dealloc` calls `destroySession:` on its `_rimeSession`; `RimeEngine.shutdown` cleans up all remaining sessions on orderly app exit.
+- Legacy `IMKCandidates` callbacks (`candidateSelectionChanged:`, `candidateSelected:`, `candidates:` pull callback) are gone; selection commits go through `CandidatePanelDelegate` (`candidatePanel:clickedIndex:`), digits, Space, and Enter.
+
+### Candidate panel
+
+- `CandidatePanel` is an `NSPanel` wrapper around `CandidatePanelContent` (drawing) and `CandidatePanelState` (pure grid navigation state machine, no AppKit).
+- Public updates go through `-updateCandidates:annotation:atClient:` (one measure/resize/reposition pass; `annotation == nil` leaves the current gloss unchanged — `reset` clears it with `annotation:@""`), plus `setAnnotation:` for highlight-gloss changes, `gridMove*` and `hide`.
+- Rime supplies 50 candidates per page. Grid columns are 5–9 (default 7); at most five rows are rendered at once, with `gridVisibleRowOffset` scrolling the window and no drawn scrollbar. Column widths fit only the visible rows and reserve a number gutter on every cell. Horizontal navigation only redraws (it does not invalidate width caches); vertical moves/scroll invalidate layout caches and re-fit the frame.
+- Hit testing (`CandidatePanelContent -indexAtPoint:`) returns `NSNotFound` for the footer area and outside the grid bounds, so clicking the translation footer never commits a candidate.
+- Positioning uses `CandidatePanelOriginForCursorRect(cursorRect, panelSize, visibleFrame)` (pure function) and the `NSScreen` containing the cursor rect rather than always `NSScreen.mainScreen`. Frame size and origin updates are skipped when unchanged.
+
+### Pinyin candidate ordering
 
 Pinyin candidate ordering is shared by three components:
 
-- `ConversionEngine` supplies up to three English prefix completions or spelling suggestions for non-pinyin input;
-- `PinyinSegmenter` finds the longest fully segmented prefix and checks whether the remaining letters can be pinyin initials;
-- `InputController` lets three Rime candidates lead when that prefix is at least three letters and covers at least 70% of the input, the tail is plausible shorthand, and Rime has at least two candidates containing two or more Han characters. Otherwise English candidates lead;
-- `PinyinCandidateRows` assembles the selected ordering while preserving the raw-input position, English deduplication, and Rime page indexes.
+- `ConversionEngine` supplies up to three English prefix completions or phonex/spell-checker spelling suggestions for non-pinyin input;
+- `PinyinSegmenter` finds the longest fully segmented syllable prefix and checks whether remaining letters can be pinyin initials;
+- `InputController` (`rimeUpdate:`) lets up to three Rime candidates lead when the complete prefix is at least three letters, covers at least 70% of the input, the tail is plausible shorthand, and `HasStrongChineseCandidates` finds at least two candidates with two or more Han characters. Otherwise English rows lead;
+- `PinyinCandidateRows` assembles the row list, raw-input position and Rime page index mapping. Rows are rebuilt only by the input method's row model, and the pinyin panel passes `annotation:nil` so English glosses stay hidden.
+
+## Conversion and suggestion pipeline
+
+`ConversionEngine` (`src/ConversionEngine.mm`) has two distinct suggestion contracts — they share phonex encoding and ranking but intentionally keep different result lists:
+
+- **Shared phonex ranking** (`phonexWordsForInput:`): phonex bucket from `phonex_encoded_words.json` (preloaded once on a background utility queue at engine creation; skipped until ready) ranked by `MDCDamerauLevenshtein` distance ≤ 3. `phonexEncode:` uses a single main-thread `JSContext` / `JSValue` (`phonex.js`); JavaScriptCore values stay on their creating thread.
+- **English-mode fallback** (`getSuggestionOfSpellChecker:`): called by `getCandidates:` when `wordsStartsWith:` is empty. Returns `NSSpellChecker` guesses first plus up to four phonex suggestions when phonex has matches (or the raw spell-checker array when it does not). Exact outputs of this merge are pinned by existing unit tests.
+- **Pinyin-mode English spelling rows** (`spellingSuggestionsForNonPinyinInput:`): only for non-pinyin letter strings of five or more letters; takes phonex suggestions excluding the typed string first, then fills up to three total with non-duplicate `NSSpellChecker` guesses. Prefix completions (`englishCandidatesForNonPinyinInput:`) only run for non-pinyin letter strings of four or more letters and put an exact dictionary word first.
+
+Per project decision, **`NSSpellChecker` remains synchronous on the main thread and no suggestion cache or async generation pipeline is added** in this refactor. `phonex` dictionary JSON preload remains in the background as before.
+
+## Rime wrapper
+
+- `RimeEngine` is an instance wrapper around `rime_get_api()` (no `sharedEngine` singleton); `InputServices` owns the app's instance and tests own a separate instance via `RimeTestSupport`. librime itself is process-global, so only one instance per process may call `startWithSharedDataDir:` — `RimeTestSupport` is the single starter in tests.
+- `contextSnapshot:` performs **one `get_context`** and returns `RimeContextSnapshot` (`preedit`, UTF-16 `selStart`/`selLength`/`caretPos` computed from UTF-8 byte offsets in one scan, `rawInput`, `page`, `NSArray<NSString *>` candidates, `highlightedIndex`). `rimeUpdate:` uses it for the per-keystroke refresh. Individual accessor methods remain for tests/focused callers; `candidates:` still returns `RimeCandidateItem` for those callers.
+- Before `startWithSharedDataDir:`, all session calls are safe no-ops returning empty/zero values (pinyin is opt-in and IMK calls `deactivateServer:` in English mode too).
 
 ## Data storage
 
-This input method uses two SQLite databases, queried via FMDB (SQLite wrapper):
+Two SQLite databases accessed via FMDB, all result sets explicitly closed/exhausted:
 
 1. **English and pinyin dictionary**: `~/Library/Application Support/hallelujah/words_with_frequency_and_translation_and_ipa.sqlite3`
-   - `words`: ~140,402 English words with frequency, Chinese translation, and IPA
-   - `cedict_pinyin`: pinyin to candidate words (Chinese entries and English glosses), looked up on demand when pinyin is typed in English mode
-   - Copied from the app bundle on first launch. The database carries a `PRAGMA user_version`; when the copy in the user directory does not match the bundled one (for example after an upgrade adds a table) it is replaced on startup, stale `-wal`/`-shm` files included
-   - English prefix matching is a B-tree range scan over the `word` primary key (`word >= prefix AND word < prefix + U+10FFFF`) with a row limit. `word` is the `PRIMARY KEY`, whose implicit `sqlite_autoindex_words_1` already serves that query, so no extra `idx_word` index is created. `LIKE 'prefix%'` is deliberately avoided: the index is BINARY, so SQLite's LIKE optimization cannot use it and it scanned all ~140k rows.
-   - Pinyin candidates are likewise one indexed lookup on `cedict_pinyin`, which stores at most 50 entries per pinyin (the panel's candidate limit), so only strings that can actually be displayed are materialised. This replaces parsing the whole 17 MB `cedict.json` into Objective-C objects (~49 MB resident, measured).
+   - `words`: ~140,402 English words with frequency, Chinese translation, and IPA (`word TEXT PRIMARY KEY`, `sqlite_autoindex_words_1` serves lookups; redundant `idx_word` and unused `ngrams` are dropped by the build script).
+   - `cedict_pinyin` (`pinyin TEXT PRIMARY KEY, words TEXT`): newline-separated candidates pre-capped at 50 per pinyin by `dictionary/build-sqlite.py`, replacing the old 17 MB `cedict.json` parse.
+   - The bundle copy is a read-only source of truth. On startup the copy in Application Support is replaced whenever `PRAGMA user_version` differs from `kWordsDatabaseSchemaVersion` (stale `-wal`/`-shm` deleted first); the app only issues SELECTs against it. `PRAGMA user_version` probe opens read-write on purpose so a WAL database can create `-shm`.
+   - Prefix lookup is a B-tree range `word >= ? AND word < prefix+U+10FFFF ORDER BY frequency DESC, word ASC LIMIT ?` (LIMIT bounds the temp sorter). `getAnnotation:` fetches `translation` and `ipa` in one query per highlighted candidate (IPA shown only for words longer than 3 characters, translation separated by `|`, joined for the footer with ` · `).
+   - Tests can point `initWithSupportDirectory:bundle:` at an isolated directory. If changing schema or data, bump **both** `SCHEMA_VERSION` in `dictionary/build-sqlite.py` and `kWordsDatabaseSchemaVersion` in `src/ConversionEngine.mm`, then regenerate the DB.
 
-   Schema:
+2. **Substitutions database**: `~/Library/Application Support/hallelujah/substitutions.sqlite3`
+   - Schema: `CREATE TABLE substitutions (key TEXT PRIMARY KEY, value TEXT)` — `key` primary key index serves exact lookups/deletes.
+   - Keys are normalized to lowercase on write and on load, so shortcuts match case-insensitively. `addSubstitution:value:` uses `INSERT OR REPLACE` and refreshes the in-memory `self.substitutions` dictionary; `allSubstitutions` returns that dictionary without a redundant SELECT.
 
-   ```sql
-   -- Words table: stores English words, frequency, Chinese translation, and IPA
-   CREATE TABLE words (
-       word TEXT PRIMARY KEY,
-       frequency INT,
-       translation TEXT,
-       ipa TEXT
-   );
+3. **Pinyin engine (librime)**: bundled schema/dictionaries in `Contents/SharedSupport/rime-data/`, compiled artifacts and `luna_pinyin.userdb` in `~/Library/Application Support/hallelujah/rime/`.
+   - Uses `luna_pinyin` with `translator/dictionary: luna_pinyin.extended` (luna_pinyin + pinned `cs_ai` CS/AI term dictionary via `import_tables`), OpenCC `t2s` Simplified Chinese, `menu/page_size: 50` (`rime-data/default.custom.yaml`, `luna_pinyin.custom.yaml`).
+   - librime is a prebuilt universal dylib fetched by `scripts/get-librime.sh` (pinned release + SHA-256, ad-hoc re-signed for embedding). Base Rime data files come from pinned commits in `scripts/get-rime-data.sh`.
 
-   -- Pinyin table: pinyin -> candidates (newline separated, at most 50 each)
-   CREATE TABLE cedict_pinyin (
-       pinyin TEXT PRIMARY KEY,
-       words TEXT
-   );
-   ```
-
-   The database is generated by `python3 dictionary/build-sqlite.py`: it builds `cedict_pinyin` from `dictionary/cedict.json` and drops the tables and indexes nothing uses. `cedict.json` is only an input to that script and is no longer bundled with the app.
-
-   After changing the database's schema or data, bump both `SCHEMA_VERSION` in `dictionary/build-sqlite.py` and `kWordsDatabaseSchemaVersion` in `src/ConversionEngine.mm`, then regenerate the database. The two must match: otherwise an existing install keeps its old copy and queries against the new tables or data silently return nothing.
-
-2. **Pinyin engine (librime)**: the pinyin input mode is powered by [librime](https://github.com/rime/librime)
-   - Uses the luna_pinyin (朙月拼音) schema, Simplified Chinese output by default (OpenCC t2s)
-   - Cycle into pinyin mode via right Command key, or via left Shift when the `enableLeftShiftInputModeSwitch` preference is on
-   - Schema and dictionary data live in the app bundle at `Contents/SharedSupport/rime-data/`
-   - Deployment runs automatically on first launch (artifacts go to `~/Library/Application Support/hallelujah/rime/`)
-   - librime is a prebuilt universal library, downloaded and embedded via `scripts/get-librime.sh`
-   - Base schema and dictionary data come from the pinned Rime projects listed in `scripts/get-rime-data.sh`; `essay.txt` remains the unmodified rime-essay frequency data
-   - `rime-data/cs_ai.dict.yaml` is the `cs_ai.dict.yaml.gz` asset from [mizorewww/rime-qwen-freq v0.4.0](https://github.com/mizorewww/rime-qwen-freq/releases/tag/v0.4.0) (MIT license), with CS/AI term frequencies calibrated offline using Qwen3-14B-Base; no model runs at input time
-   - `luna_pinyin.extended.dict.yaml` combines `luna_pinyin` and `cs_ai` through `import_tables`; the fetch script pins the release and verifies the archive's SHA-256 before unpacking it
-
-3. **Substitutions database**: `~/Library/Application Support/hallelujah/substitutions.sqlite3`
-   - Stores user-defined Text-Expander substitution rules
-   - Manage via the native Preferences window (`src/PreferencesWindowController.m`)
-   - Preserved across installs/updates (not overwritten)
-
-   Schema:
-
-   ```sql
-   CREATE TABLE substitutions (
-       key TEXT PRIMARY KEY,
-       value TEXT
-   );
-   ```
+The installer postinstall script (`package/scripts/postinstall`) stops the old process with SIGTERM first (short grace period before SIGKILL fallback), refreshes the dictionary copy and removes stale WAL sidecars, then runs `--deactivate` and `--install` inside the user's Aqua session. It uses `set -e` so failed installs do not report success, and logs completion to stdout (the installer log) rather than a fixed `/tmp` file.
 
 ## Benchmarks
 
-See the [benchmarks](benchmarks/) directory:
-
-1. [LMDB vs SQLite](benchmarks/lmdb_vs_sqlite/indexed_sqlite_range_query/)
-
-## DeepWiki
-
-https://www.deepwiki.com/dongyuwei/hallelujahIM
+See the [benchmarks](benchmarks/) directory: [LMDB vs SQLite indexed range query](benchmarks/lmdb_vs_sqlite/indexed_sqlite_range_query/). Historical one-off performance reviews in local `agent-docs/` predate several landed changes (cedict SQLite migration, `idx_word` removal, batched panel layout, marked-text dedup) and are not current references; prefer measuring against `HEAD` with `os_signpost` on `handleEvent:` / `ConversionEngine` / `CandidatePanel`.
 
 ## Contributing
 
-Run `sh format-code.sh` before submitting a PR.
+1. `sh format-code.sh`
+2. `sh unit-tests.sh`
+3. `bash build.sh`
+
+CI runs `pod install`, unit tests, and a non-master Release build on pushes to non-master refs. Pushes to `master` run tests in the read-only `build` job and build/release the `.pkg` in a separate `release` job (`contents: write` permission only there).

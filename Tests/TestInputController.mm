@@ -1,0 +1,253 @@
+#import "CandidatePanel.h"
+#import "ConversionEngine.h"
+#import "InputController.h"
+#import "InputServices.h"
+#import "PreferenceKeys.h"
+#import "RimeEngine.h"
+#import "RimeTestSupport.h"
+#import <InputMethodKit/InputMethodKit.h>
+#import <XCTest/XCTest.h>
+
+@interface MockTextClient : NSObject
+@property(nonatomic, strong) NSMutableArray<NSString *> *insertedTexts;
+@property(nonatomic, strong) NSMutableArray<NSAttributedString *> *markedTexts;
+@end
+
+@implementation MockTextClient
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _insertedTexts = [NSMutableArray array];
+        _markedTexts = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (void)insertText:(id)text replacementRange:(NSRange)replacementRange {
+    NSString *str = [text isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)text string] : text;
+    [_insertedTexts addObject:[str copy] ?: @""];
+}
+
+- (void)setMarkedText:(id)text selectionRange:(NSRange)selectionRange replacementRange:(NSRange)replacementRange {
+    NSAttributedString *attr =
+        [text isKindOfClass:[NSAttributedString class]] ? text : [[NSAttributedString alloc] initWithString:text ?: @""];
+    [_markedTexts addObject:attr];
+}
+
+- (void)attributesForCharacterIndex:(NSInteger)index lineHeightRectangle:(NSRectPointer)lineHeightRectangle {
+    if (lineHeightRectangle) {
+        *lineHeightRectangle = NSMakeRect(100, 500, 0, 20);
+    }
+}
+
+- (void)overrideKeyboardWithKeyboardNamed:(NSString *)keyboardName {
+}
+
+@end
+
+@interface TestInputController : XCTestCase
+@property(nonatomic, strong) NSString *supportDir;
+@property(nonatomic, strong) NSString *defaultsSuite;
+@property(nonatomic, strong) NSUserDefaults *preferences;
+@property(nonatomic, strong) ConversionEngine *engine;
+@property(nonatomic, strong) RimeEngine *unstartedRime;
+@property(nonatomic, strong) CandidatePanel *panel;
+@property(nonatomic, strong) InputController *controller;
+@property(nonatomic, strong) MockTextClient *client;
+@end
+
+@implementation TestInputController
+
+- (void)setUp {
+    [NSApplication sharedApplication];
+    self.supportDir =
+        [NSTemporaryDirectory() stringByAppendingPathComponent:[@"him-ic-test-" stringByAppendingString:[NSUUID UUID].UUIDString]];
+    self.defaultsSuite = [@"him-ic-defaults-" stringByAppendingString:[NSUUID UUID].UUIDString];
+    self.preferences = [[NSUserDefaults alloc] initWithSuiteName:self.defaultsSuite];
+    [self.preferences removePersistentDomainForName:self.defaultsSuite];
+    self.engine = [[ConversionEngine alloc] initWithSupportDirectory:self.supportDir bundle:[NSBundle bundleForClass:[self class]]];
+    [self.engine waitForPreparedData];
+    self.unstartedRime = [[RimeEngine alloc] init];
+    self.panel = [[CandidatePanel alloc] init];
+    self.controller = [self controllerWithRimeEngine:self.unstartedRime];
+    self.client = [[MockTextClient alloc] init];
+    [self.controller activateServer:self.client];
+}
+
+- (void)tearDown {
+    [self.panel hide];
+    [self.engine waitForPreparedData];
+    self.controller = nil;
+    self.engine = nil;
+    [self.preferences removePersistentDomainForName:self.defaultsSuite];
+    self.preferences = nil;
+    [[NSFileManager defaultManager] removeItemAtPath:self.supportDir error:nil];
+}
+
+- (InputController *)controllerWithRimeEngine:(RimeEngine *)rimeEngine {
+    InputServices *services = [[InputServices alloc] initWithPreferences:self.preferences
+                                                        conversionEngine:self.engine
+                                                              rimeEngine:rimeEngine
+                                                          candidatePanel:self.panel];
+    return [[InputController alloc] initWithServices:services];
+}
+
+static NSEvent *KeyDown(unsigned short keyCode, NSString *characters) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:0
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters.lowercaseString
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags) {
+    return [NSEvent keyEventWithType:NSEventTypeFlagsChanged
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:@""
+         charactersIgnoringModifiers:@""
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+- (void)typeString:(NSString *)string {
+    for (NSUInteger i = 0; i < string.length; i++) {
+        NSString *ch = [string substringWithRange:NSMakeRange(i, 1)];
+        [self.controller handleEvent:KeyDown(0, ch) client:self.client];
+    }
+}
+
+- (void)tapRightCommandWithFlagsOnRelease:(NSEventModifierFlags)flags {
+    [self.controller handleEvent:FlagsChanged(54, NSEventModifierFlagCommand) client:self.client];
+    [self.controller handleEvent:FlagsChanged(54, flags) client:self.client];
+}
+
+- (void)testTypingSendsOneMarkedTextPerKeyAndSpaceCommitsOnce {
+    XCTAssertTrue([self.controller handleEvent:KeyDown(17, @"t") client:self.client]);
+    XCTAssertTrue([self.controller handleEvent:KeyDown(14, @"e") client:self.client]);
+    XCTAssertEqual(self.client.markedTexts.count, 2U, @"each key must update marked text at most once");
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"te");
+    XCTAssertEqual(self.client.insertedTexts.count, 0U);
+
+    XCTAssertTrue([self.controller handleEvent:KeyDown(49, @" ") client:self.client]);
+    XCTAssertEqual(self.client.insertedTexts.count, 1U);
+    XCTAssertTrue([self.client.insertedTexts.firstObject hasSuffix:@" "]);
+    XCTAssertFalse(self.panel.isVisible);
+}
+
+- (void)testDigitSelectionCommitsSelectedCandidateOnlyOnce {
+    [self typeString:@"tes"];
+    NSArray *candidates = [self.controller valueForKey:@"_candidates"];
+    XCTAssertGreaterThan(candidates.count, 1U);
+    NSInteger index = [self.panel indexForDigit:2];
+    XCTAssertTrue(index != NSNotFound && index < (NSInteger)candidates.count);
+    NSString *expected = candidates[index];
+
+    XCTAssertTrue([self.controller handleEvent:KeyDown(19, @"2") client:self.client]);
+    XCTAssertEqual(self.client.insertedTexts.count, 1U);
+    NSString *expectedCommit =
+        [self.preferences boolForKey:HIMPreferenceCommitWordWithSpace] ? [expected stringByAppendingString:@" "] : expected;
+    XCTAssertEqualObjects(self.client.insertedTexts.firstObject, expectedCommit);
+}
+
+- (void)testPunctuationCommitsBufferWithPunctuationOnce {
+    [self typeString:@"hello"];
+    NSUInteger countBefore = self.client.insertedTexts.count;
+    XCTAssertTrue([self.controller handleEvent:KeyDown(41, @";") client:self.client]);
+    XCTAssertEqual(self.client.insertedTexts.count, countBefore + 1);
+    XCTAssertTrue([self.client.insertedTexts.lastObject hasSuffix:@";"]);
+}
+
+- (void)testEmptyCharactersDoesNotCrashOrCorruptState {
+    NSEvent *empty = KeyDown(17, @"");
+    XCTAssertFalse([self.controller handleEvent:empty client:self.client]);
+    [self typeString:@"ok"];
+    XCTAssertEqualObjects([[self.client.markedTexts lastObject] string], @"ok");
+}
+
+- (void)testCapsLockDoesNotBlockRightCommandSwitchAndRawModePassesKeysThrough {
+    [self tapRightCommandWithFlagsOnRelease:NSEventModifierFlagCapsLock];
+    // Pinyin disabled -> raw English, which passes keyDowns through unhandled.
+    XCTAssertFalse([self.controller handleEvent:KeyDown(0, @"a") client:self.client]);
+    XCTAssertEqual(self.client.markedTexts.count, 0U);
+
+    [self tapRightCommandWithFlagsOnRelease:NSEventModifierFlagCapsLock];
+    XCTAssertTrue([self.controller handleEvent:KeyDown(0, @"a") client:self.client]);
+}
+
+- (void)testModeSwitchFlushesBufferedEnglishWithoutSpace {
+    [self typeString:@"hel"];
+    self.client.insertedTexts = [NSMutableArray array];
+    [self tapRightCommandWithFlagsOnRelease:0];
+    XCTAssertEqual(self.client.insertedTexts.count, 1U);
+    XCTAssertEqualObjects(self.client.insertedTexts.firstObject, @"hel");
+}
+
+- (void)testEscAndDeactivateClearInlineMarkedTextAndAllowRepeatingString {
+    [self typeString:@"ab"];
+    NSUInteger count = self.client.markedTexts.count;
+    XCTAssertTrue([self.controller handleEvent:KeyDown(53, @"\u001b") client:self.client]);
+    XCTAssertEqual(self.client.markedTexts.count, count + 1);
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"");
+    XCTAssertEqual(self.client.insertedTexts.count, 0U);
+
+    [self typeString:@"ab"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"ab");
+    [self.controller deactivateServer:self.client];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"");
+    XCTAssertFalse(self.panel.isVisible);
+}
+
+- (void)testBackspaceToEmptyClearsMarkedTextAndLeavesCleanState {
+    [self typeString:@"a"];
+    XCTAssertTrue([self.controller handleEvent:KeyDown(51, @"\b") client:self.client]);
+    XCTAssertFalse(self.panel.isVisible);
+    // Typing the same first letter again must still be delivered to the client.
+    NSUInteger before = self.client.markedTexts.count;
+    [self typeString:@"a"];
+    XCTAssertEqual(self.client.markedTexts.count, before + 1);
+}
+
+- (void)testPinyinDisabledSkipsPinyinAndUnstartedPinyinModeIsSafeWhenEnabled {
+    [self tapRightCommandWithFlagsOnRelease:0]; // -> raw English
+    [self tapRightCommandWithFlagsOnRelease:0]; // -> smart English
+    [self.preferences setBool:YES forKey:HIMPreferenceEnablePinyinInput];
+    [self tapRightCommandWithFlagsOnRelease:0]; // -> pinyin
+    // Rime was not started (e.g. still deploying); key must not crash or claim input.
+    XCTAssertFalse([self.controller handleEvent:KeyDown(45, @"n") client:self.client]);
+    [self tapRightCommandWithFlagsOnRelease:0]; // -> raw English
+    XCTAssertFalse([self.controller handleEvent:KeyDown(0, @"a") client:self.client]);
+}
+
+- (void)testDeallocDestroysOwnedRimeSession {
+    RimeEngine *realRime = [RimeTestSupport sharedEngine];
+    InputServices *services = [[InputServices alloc] initWithPreferences:self.preferences
+                                                        conversionEngine:self.engine
+                                                              rimeEngine:realRime
+                                                          candidatePanel:self.panel];
+    [self.preferences setBool:YES forKey:HIMPreferenceEnablePinyinInput];
+    RimeSessionId sessionId = 0;
+    @autoreleasepool {
+        InputController *controller = [[InputController alloc] initWithServices:services];
+        [controller activateServer:self.client];
+        [controller handleEvent:FlagsChanged(54, NSEventModifierFlagCommand) client:self.client];
+        [controller handleEvent:FlagsChanged(54, 0) client:self.client];
+        [controller handleEvent:KeyDown(45, @"n") client:self.client];
+        sessionId = [[controller valueForKey:@"_rimeSession"] unsignedIntegerValue];
+        XCTAssertNotEqual(sessionId, 0U);
+        XCTAssertTrue([realRime sessionAlive:sessionId]);
+        controller = nil;
+    }
+    XCTAssertFalse([realRime sessionAlive:sessionId], @"releasing controller must destroy its Rime session");
+}
+
+@end

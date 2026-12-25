@@ -1,59 +1,51 @@
 #import <Foundation/Foundation.h>
 #import <rime_api.h>
 
-// Thin Objective-C wrapper around librime's C API, backing the pinyin mode.
-// librime is initialized once per process; each IMKInputController owns a session.
-
 @interface RimeCandidateItem : NSObject
-
 @property(nonatomic, copy) NSString *text;
-
 @end
 
+// One get_context snapshot for a keystroke refresh, avoiding repeated context
+// copies and RimeCandidateItem allocations on the hot path.
+@interface RimeContextSnapshot : NSObject
+@property(nonatomic, copy) NSString *preedit;
+@property(nonatomic) NSInteger selStart;
+@property(nonatomic) NSInteger selLength;
+@property(nonatomic) NSInteger caretPos;
+@property(nonatomic, copy) NSString *rawInput;
+@property(nonatomic) NSInteger page;
+@property(nonatomic, copy) NSArray<NSString *> *candidates;
+@property(nonatomic) NSInteger highlightedIndex;
+@end
+
+// Thin Objective-C wrapper around librime's C API. librime is initialized once
+// per process; the owner of this instance is responsible for starting it once.
 @interface RimeEngine : NSObject
 
-+ (instancetype)sharedEngine;
-
-// Starts librime: shared_data_dir holds the bundled rime-data, user_data_dir
-// receives the compiled artifacts on first run (deployment happens here).
 - (void)startWithSharedDataDir:(NSString *)sharedDataDir userDataDir:(NSString *)userDataDir;
-
 - (void)shutdown;
 
-// Creates and keeps a session open so the schema and its dictionaries are
-// already loaded. Creating the first session costs ~30 ms (measured); because
-// sessions are reference counted, destroying the last one unloads the data
-// again, so this holds one for the process lifetime. Call it once after
-// startup, off the first pinyin keystroke.
+// Keeps one session open for the process lifetime so schema dictionaries stay
+// loaded and the first pinyin keystroke avoids schema loading (~30 ms).
 - (void)warmUpSession;
 
 - (RimeSessionId)createSession;
 - (void)destroySession:(RimeSessionId)session;
 - (BOOL)sessionAlive:(RimeSessionId)session;
 
-// Feeds one translated key event; returns YES when Rime consumed it.
 - (BOOL)processKey:(RimeSessionId)session keycode:(int)keycode mask:(int)mask;
-
-// Committed text pending delivery ("" when none).
 - (NSString *)commitText:(RimeSessionId)session;
-
-// The raw (unconverted) input, for committing on deactivation.
 - (NSString *)rawInput:(RimeSessionId)session;
 
-// Inline preedit: whole composition string, plus the converted range
-// [selStart, selLength) in UTF-16 units and the caret position.
+// Single get_context snapshot; UTF-16 offsets are relative to preedit.
+- (RimeContextSnapshot *)contextSnapshot:(RimeSessionId)session;
+
+// Individual accessors below remain for focused callers and tests.
 - (NSString *)preedit:(RimeSessionId)session selStart:(NSInteger *)selStart selLength:(NSInteger *)selLength caretPos:(NSInteger *)caretPos;
-
-// Candidates on the current page.
 - (NSArray<RimeCandidateItem *> *)candidates:(RimeSessionId)session;
-
-// 0-based page number of the candidate menu (0 without a composition).
 - (NSInteger)page:(RimeSessionId)session;
-
-// Highlight state; -1 when there is no composition.
 - (NSInteger)highlightedIndex:(RimeSessionId)session;
 - (BOOL)selectCandidateOnCurrentPage:(RimeSessionId)session index:(NSInteger)index;
-
 - (void)clearComposition:(RimeSessionId)session;
 
 @end

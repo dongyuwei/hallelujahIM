@@ -2,6 +2,7 @@
 #import <XCTest/XCTest.h>
 
 @interface TestInputModeSwitch : XCTestCase
+
 @end
 
 @implementation TestInputModeSwitch
@@ -32,6 +33,18 @@
     XCTAssertFalse(
         ShouldSwitchInputModeOnFlagsChanged(NSEventTypeFlagsChanged, NSEventModifierFlagShift, NSEventTypeFlagsChanged, 0, 56, YES));
     XCTAssertFalse([self switchOnKeyCode:56 previousModifiers:0 leftShift:YES]);
+}
+
+- (void)testCapsLockOrFunctionFlagDoesNotBlockSwitch {
+    XCTAssertTrue(ShouldSwitchInputModeOnFlagsChanged(NSEventTypeFlagsChanged, NSEventModifierFlagCapsLock, NSEventTypeFlagsChanged,
+                                                      NSEventModifierFlagCommand | NSEventModifierFlagCapsLock, 54, NO));
+    XCTAssertTrue(ShouldSwitchInputModeOnFlagsChanged(NSEventTypeFlagsChanged, NSEventModifierFlagFunction, NSEventTypeFlagsChanged,
+                                                      NSEventModifierFlagShift | NSEventModifierFlagFunction, 56, YES));
+}
+
+- (void)testCommandReleaseWithShiftStillHeldDoesNotSwitch {
+    XCTAssertFalse(ShouldSwitchInputModeOnFlagsChanged(NSEventTypeFlagsChanged, NSEventModifierFlagShift, NSEventTypeFlagsChanged,
+                                                       NSEventModifierFlagCommand | NSEventModifierFlagShift, 54, NO));
 }
 
 @end

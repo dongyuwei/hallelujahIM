@@ -6,8 +6,7 @@ typedef struct {
     CGFloat radius;
 } SkinSpec;
 
-// verdant/carbon/graphite/matrix/tangerine clone the Sogou reference skins in
-// ../Sogou-Input-Skin/Images; classic is the panel's pre-skin SwiftType palette.
+// Palette values for the five Sogou-derived skins and the classic palette.
 static const SkinSpec kSkinSpecs[] = {
     {@"classic", 0x1B1B1B, 0x1B1B1B, 0xFCFCFC, 0xFFFFFF, 0xA0796A, 0xFFCC80, 0x533566, 6},
     {@"verdant", 0xFFFFFF, 0xECECEC, 0x3A3F45, 0x00A26B, 0xB4BAC0, 0x00A26B, 0xE8F6F0, 8},

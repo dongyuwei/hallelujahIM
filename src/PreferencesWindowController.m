@@ -2,13 +2,9 @@
 #import "CandidatePanel.h"
 #import "CandidateTheme.h"
 #import "ConversionEngine.h"
+#import "InputServices.h"
 #import "PinyinCandidateRows.h"
-
-extern NSUserDefaults *preference;
-extern ConversionEngine *engine;
-extern CandidatePanel *sharedCandidates;
-// Defined in main.mm; starts librime when the pinyin preference is on.
-extern void startRimeEngine(void);
+#import "PreferenceKeys.h"
 
 static PreferencesWindowController *sharedWindow = nil;
 
@@ -25,11 +21,22 @@ static const CGFloat kMaxTableHeight = 160;
     NSTextField *_expansionField;
     NSButton *_removeButton;
     NSLayoutConstraint *_tableHeightConstraint;
+    InputServices *_services;
+}
+
+- (void)setServices:(InputServices *)services {
+    _services = services;
 }
 
 + (void)showPreferences {
+    [self showPreferencesWithServices:[InputServices sharedServices]];
+}
+
++ (void)showPreferencesWithServices:(InputServices *)services {
     if (!sharedWindow) {
-        sharedWindow = [[PreferencesWindowController alloc] init];
+        sharedWindow = [[PreferencesWindowController alloc] initWithServices:services];
+    } else {
+        [sharedWindow setServices:services];
     }
     NSWindow *window = sharedWindow.window;
     // Clicking the IM menu leaves the host app active, and this background
@@ -56,8 +63,13 @@ static const CGFloat kMaxTableHeight = 160;
 }
 
 - (instancetype)init {
+    return [self initWithServices:[InputServices sharedServices]];
+}
+
+- (instancetype)initWithServices:(InputServices *)services {
     self = [super initWithWindow:nil];
     if (self) {
+        _services = services;
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 490)
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered
@@ -77,22 +89,24 @@ static const CGFloat kMaxTableHeight = 160;
     NSTextField *prefsHeader = [self sectionHeader:@"Preferences"];
 
     NSButton *showTranslation = [NSButton checkboxWithTitle:@"Show translation" target:self action:@selector(toggleTranslation:)];
-    showTranslation.state = [preference boolForKey:@"showTranslation"] ? NSControlStateValueOn : NSControlStateValueOff;
+    showTranslation.state =
+        [_services.preferences boolForKey:HIMPreferenceShowTranslation] ? NSControlStateValueOn : NSControlStateValueOff;
 
     NSButton *commitWithSpace = [NSButton checkboxWithTitle:@"Commit word with space" target:self action:@selector(toggleCommitWithSpace:)];
-    commitWithSpace.state = [preference boolForKey:@"commitWordWithSpace"] ? NSControlStateValueOn : NSControlStateValueOff;
+    commitWithSpace.state =
+        [_services.preferences boolForKey:HIMPreferenceCommitWordWithSpace] ? NSControlStateValueOn : NSControlStateValueOff;
 
     NSPopUpButton *gridColumns = [[NSPopUpButton alloc] init];
     for (NSInteger n = 5; n <= 9; n++) {
         [gridColumns addItemWithTitle:[NSString stringWithFormat:@"%ld", (long)n]];
         gridColumns.lastItem.tag = n;
     }
-    [gridColumns selectItemWithTag:[preference integerForKey:@"gridCandidateColumns"]];
+    [gridColumns selectItemWithTag:[_services.preferences integerForKey:HIMPreferenceGridColumns]];
     gridColumns.target = self;
     gridColumns.action = @selector(chooseGridColumns:);
 
     NSPopUpButton *skin = [[NSPopUpButton alloc] init];
-    NSString *currentSkin = [preference stringForKey:@"candidatePanelSkin"] ?: [CandidateTheme defaultSkinID];
+    NSString *currentSkin = [_services.preferences stringForKey:HIMPreferenceSkin] ?: [CandidateTheme defaultSkinID];
     for (NSString *skinID in [CandidateTheme allSkinIDs]) {
         [skin addItemWithTitle:[self displayNameForSkinID:skinID]];
         skin.lastItem.representedObject = skinID;
@@ -106,19 +120,21 @@ static const CGFloat kMaxTableHeight = 160;
     skin.action = @selector(chooseSkin:);
 
     NSButton *enablePinyin = [NSButton checkboxWithTitle:@"Enable pinyin (Rime) input" target:self action:@selector(togglePinyin:)];
-    enablePinyin.state = [preference boolForKey:@"enablePinyinInput"] ? NSControlStateValueOn : NSControlStateValueOff;
+    enablePinyin.state = [_services.preferences boolForKey:HIMPreferenceEnablePinyinInput] ? NSControlStateValueOn : NSControlStateValueOff;
 
     NSButton *leftShiftSwitch = [NSButton checkboxWithTitle:@"Use left Shift to switch input modes"
                                                      target:self
                                                      action:@selector(toggleLeftShiftSwitch:)];
-    leftShiftSwitch.state = [preference boolForKey:@"enableLeftShiftInputModeSwitch"] ? NSControlStateValueOn : NSControlStateValueOff;
+    leftShiftSwitch.state =
+        [_services.preferences boolForKey:HIMPreferenceEnableLeftShiftSwitch] ? NSControlStateValueOn : NSControlStateValueOff;
 
     NSPopUpButton *pinyinPosition = [[NSPopUpButton alloc] init];
     for (NSInteger n = [PinyinCandidateRows minPosition]; n <= [PinyinCandidateRows maxPosition]; n++) {
         [pinyinPosition addItemWithTitle:[NSString stringWithFormat:@"%ld", (long)n]];
         pinyinPosition.lastItem.tag = n;
     }
-    [pinyinPosition selectItemWithTag:[PinyinCandidateRows clampedPosition:[preference integerForKey:@"pinyinRawInputCandidatePosition"]]];
+    [pinyinPosition
+        selectItemWithTag:[PinyinCandidateRows clampedPosition:[_services.preferences integerForKey:HIMPreferencePinyinRawInputPosition]]];
     pinyinPosition.target = self;
     pinyinPosition.action = @selector(choosePinyinPosition:);
 
@@ -238,17 +254,17 @@ static const CGFloat kMaxTableHeight = 160;
 #pragma mark - Actions
 
 - (void)toggleTranslation:(NSButton *)sender {
-    [preference setBool:sender.state == NSControlStateValueOn forKey:@"showTranslation"];
+    [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceShowTranslation];
 }
 
 - (void)toggleCommitWithSpace:(NSButton *)sender {
-    [preference setBool:sender.state == NSControlStateValueOn forKey:@"commitWordWithSpace"];
+    [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceCommitWordWithSpace];
 }
 
 - (void)chooseGridColumns:(NSPopUpButton *)sender {
     // CandidatePanelState clamps; store the accepted value.
-    [sharedCandidates setGridColumns:sender.selectedTag];
-    [preference setInteger:[sharedCandidates gridColumns] forKey:@"gridCandidateColumns"];
+    [_services.candidatePanel setGridColumns:sender.selectedTag];
+    [_services.preferences setInteger:[_services.candidatePanel gridColumns] forKey:HIMPreferenceGridColumns];
 }
 
 - (void)chooseSkin:(NSPopUpButton *)sender {
@@ -256,25 +272,25 @@ static const CGFloat kMaxTableHeight = 160;
     if (skinID.length == 0) {
         return;
     }
-    [sharedCandidates setSkin:skinID];
-    [preference setObject:skinID forKey:@"candidatePanelSkin"];
+    [_services.candidatePanel setSkin:skinID];
+    [_services.preferences setObject:skinID forKey:HIMPreferenceSkin];
 }
 
 - (void)togglePinyin:(NSButton *)sender {
     BOOL enable = sender.state == NSControlStateValueOn;
-    [preference setBool:enable forKey:@"enablePinyinInput"];
+    [_services.preferences setBool:enable forKey:HIMPreferenceEnablePinyinInput];
     if (enable) {
-        // Button actions run on the main queue, same as the launch path.
-        startRimeEngine();
+        // Runs synchronously on the main queue, same as launch.
+        [_services startRimeEngineIfEnabled];
     }
 }
 
 - (void)toggleLeftShiftSwitch:(NSButton *)sender {
-    [preference setBool:sender.state == NSControlStateValueOn forKey:@"enableLeftShiftInputModeSwitch"];
+    [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceEnableLeftShiftSwitch];
 }
 
 - (void)choosePinyinPosition:(NSPopUpButton *)sender {
-    [preference setInteger:[PinyinCandidateRows clampedPosition:sender.selectedTag] forKey:@"pinyinRawInputCandidatePosition"];
+    [_services.preferences setInteger:[PinyinCandidateRows clampedPosition:sender.selectedTag] forKey:HIMPreferencePinyinRawInputPosition];
 }
 
 - (void)addSubstitution:(id)sender {
@@ -283,7 +299,7 @@ static const CGFloat kMaxTableHeight = 160;
     if (key.length == 0 || value.length == 0) {
         return;
     }
-    [engine addSubstitution:key value:value];
+    [_services.conversionEngine addSubstitution:key value:value];
     _shortcutField.stringValue = @"";
     _expansionField.stringValue = @"";
     [self reloadSubstitutions];
@@ -294,14 +310,14 @@ static const CGFloat kMaxTableHeight = 160;
     if (row < 0) {
         return;
     }
-    [engine removeSubstitution:_substitutionKeys[row]];
+    [_services.conversionEngine removeSubstitution:_substitutionKeys[row]];
     [self reloadSubstitutions];
 }
 
 #pragma mark - Substitution table
 
 - (void)reloadSubstitutions {
-    _substitutions = [engine allSubstitutions] ?: @{};
+    _substitutions = [_services.conversionEngine allSubstitutions] ?: @{};
     _substitutionKeys = [_substitutions.allKeys sortedArrayUsingSelector:@selector(compare:)];
     [_substitutionsTable reloadData];
     _removeButton.enabled = NO;

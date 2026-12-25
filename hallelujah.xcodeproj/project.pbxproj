@@ -54,6 +54,28 @@
 		F102C5A61F487DE80005B03F /* words_with_frequency_and_translation_and_ipa.sqlite3 in Resources */ = {isa = PBXBuildFile; fileRef = F102C5A51F487DE80005B03F /* words_with_frequency_and_translation_and_ipa.sqlite3 */; };
 		F102C5AA1F4882C80005B03F /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = F102C5A91F4882C80005B03F /* main.mm */; };
 		F102C5AC1F4882D30005B03F /* InputController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F102C5AB1F4882D30005B03F /* InputController.mm */; };
+
+		B200000000000000000011 /* PreferenceKeys.m in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000002 /* PreferenceKeys.m */; };
+		B200000000000000000012 /* PreferenceKeys.m in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000002 /* PreferenceKeys.m */; };
+		B200000000000000000013 /* InputServices.m in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000004 /* InputServices.m */; };
+		B200000000000000000014 /* InputServices.m in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000004 /* InputServices.m */; };
+		B200000000000000000015 /* InputController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F102C5AB1F4882D30005B03F /* InputController.mm */; };
+		B200000000000000000016 /* PreferencesWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233418 /* PreferencesWindowController.m */; };
+		B200000000000000000017 /* InputApplicationDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 389468D51F57C8CE00EF1F5E /* InputApplicationDelegate.m */; };
+		B200000000000000000018 /* TestInputController.mm in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000005 /* TestInputController.mm */; };
+		B200000000000000000019 /* RimeTestSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = B200000000000000000007 /* RimeTestSupport.m */; };
+		B200000000000000000020 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E93074B60A5C264700470842 /* InputMethodKit.framework */; };
+		B200000000000000000021 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 38A9EAC622CB424F003CCF52 /* Carbon.framework */; };
+		B200000000000000000022 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */; };
+		B200000000000000000023 /* librime.1.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 7A1E00000000000000000016 /* librime.1.dylib */; settings = {attributes = (CodeSignOnCopy, ); }; };
+		B200000000000000000024 /* words_with_frequency_and_translation_and_ipa.sqlite3 in Resources */ = {isa = PBXBuildFile; fileRef = F102C5A51F487DE80005B03F /* words_with_frequency_and_translation_and_ipa.sqlite3 */; };
+		B200000000000000000025 /* phonex_encoded_words.json in Resources */ = {isa = PBXBuildFile; fileRef = 3802CD9922CF591100A7E2F9 /* phonex_encoded_words.json */; };
+		B200000000000000000026 /* phonex.js in Resources */ = {isa = PBXBuildFile; fileRef = 3817857A22D0E2240091268E /* phonex.js */; };
+		B200000000000000000027 /* rime-data in Resources */ = {isa = PBXBuildFile; fileRef = 7A1E00000000000000000017 /* rime-data */; };
+
+		B200000000000000000028 /* CandidatePanel.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233402 /* CandidatePanel.m */; };
+		B200000000000000000029 /* ConversionEngine.mm in Sources */ = {isa = PBXBuildFile; fileRef = 386E1BFF22DC5E9B000C6DCF /* ConversionEngine.mm */; };
+		B200000000000000000030 /* MarkedTextState.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233408 /* MarkedTextState.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +89,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		A11122233510 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				B200000000000000000023 /* librime.1.dylib in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7A1E00000000000000000021 /* Copy rime data */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -155,6 +188,14 @@
 		F102C5A91F4882C80005B03F /* main.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = main.mm; path = src/main.mm; sourceTree = "<group>"; };
 		F102C5AB1F4882D30005B03F /* InputController.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = InputController.mm; path = src/InputController.mm; sourceTree = "<group>"; };
 		F1CDA2A41B55180A005086C6 /* InputController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = InputController.h; path = src/InputController.h; sourceTree = "<group>"; };
+
+		B200000000000000000001 /* PreferenceKeys.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PreferenceKeys.h; path = src/PreferenceKeys.h; sourceTree = "<group>"; };
+		B200000000000000000002 /* PreferenceKeys.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PreferenceKeys.m; path = src/PreferenceKeys.m; sourceTree = "<group>"; };
+		B200000000000000000003 /* InputServices.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = InputServices.h; path = src/InputServices.h; sourceTree = "<group>"; };
+		B200000000000000000004 /* InputServices.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = InputServices.m; path = src/InputServices.m; sourceTree = "<group>"; };
+		B200000000000000000005 /* TestInputController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = TestInputController.mm; sourceTree = "<group>"; };
+		B200000000000000000006 /* RimeTestSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeTestSupport.h; sourceTree = "<group>"; };
+		B200000000000000000007 /* RimeTestSupport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RimeTestSupport.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -162,6 +203,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B200000000000000000020 /* InputMethodKit.framework in Frameworks */,
+				B200000000000000000021 /* Carbon.framework in Frameworks */,
+				B200000000000000000022 /* Cocoa.framework in Frameworks */,
 				3833665322DC8160004BA2D1 /* JavaScriptCore.framework in Frameworks */,
 				8E90E6AE1DD558B60385D996 /* Pods_Tests.framework in Frameworks */,
 			);
@@ -188,6 +232,10 @@
 			isa = PBXGroup;
 			children = (
 				386E1BFC22DC5A54000C6DCF /* ConversionEngine.h */,
+				B200000000000000000001 /* PreferenceKeys.h */,
+				B200000000000000000002 /* PreferenceKeys.m */,
+				B200000000000000000003 /* InputServices.h */,
+				B200000000000000000004 /* InputServices.m */,
 				386E1BFF22DC5E9B000C6DCF /* ConversionEngine.mm */,
 				7A1E00000000000000000011 /* RimeEngine.h */,
 				7A1E00000000000000000012 /* RimeEngine.mm */,
@@ -293,6 +341,9 @@
 			isa = PBXGroup;
 			children = (
 				3833665822DD6F45004BA2D1 /* TestConversionEngine.mm */,
+				B200000000000000000005 /* TestInputController.mm */,
+				B200000000000000000006 /* RimeTestSupport.h */,
+				B200000000000000000007 /* RimeTestSupport.m */,
 				7A1E00000000000000000015 /* TestRimeEngine.mm */,
 				A11122233403 /* TestCandidatePanelState.mm */,
 				A11122233406 /* TestCandidatePanelLayout.mm */,
@@ -337,12 +388,12 @@
 				3802CD7522CE034100A7E2F9 /* Sources */,
 				3802CD7622CE034100A7E2F9 /* Frameworks */,
 				3802CD7722CE034100A7E2F9 /* Resources */,
+				A11122233510 /* Embed Frameworks */,
 				578B53FB8A9A822B5BD54AF4 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				3802CD7F22CE034100A7E2F9 /* PBXTargetDependency */,
 			);
 			name = Tests;
 			productName = Tests;
@@ -383,7 +434,6 @@
 					3802CD7822CE034100A7E2F9 = {
 						CreatedOnToolsVersion = 10.2.1;
 						ProvisioningStyle = Manual;
-						TestTargetID = 8D1107260486CEB800E47090;
 					};
 				};
 			};
@@ -411,6 +461,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B200000000000000000024 /* words_with_frequency_and_translation_and_ipa.sqlite3 in Resources */,
+				B200000000000000000025 /* phonex_encoded_words.json in Resources */,
+				B200000000000000000026 /* phonex.js in Resources */,
+				B200000000000000000027 /* rime-data in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -465,7 +519,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nPB=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nBUILD_VERSION=\"build-unknown\"\nBUILD_EPOCH=\"$(date +%s)\"\nif BUILD_SHA=\"$(git -C \"${SRCROOT}\" rev-parse --short HEAD 2>/dev/null)\"; then\n    # Mark local builds that carry uncommitted changes, but never CI: there\n    # `pod install` rewrites tracked Pods files and would stamp every release\n    # as dirty, breaking the match with the `build-<sha>` release tag.\n    if [ -z \"${GITHUB_ACTIONS:-}\" ] && [ -n \"$(git -C \"${SRCROOT}\" status --porcelain 2>/dev/null)\" ]; then\n        BUILD_SHA=\"${BUILD_SHA}-dirty\"\n    fi\n    BUILD_VERSION=\"build-${BUILD_SHA}\"\nfi\n/usr/libexec/PlistBuddy -c \"Delete :HallelujahBuildVersion\" \"${PB}\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :HallelujahBuildVersion string ${BUILD_VERSION}\" \"${PB}\"\n/usr/libexec/PlistBuddy -c \"Delete :HallelujahBuildEpoch\" \"${PB}\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :HallelujahBuildEpoch string ${BUILD_EPOCH}\" \"${PB}\"\nBUILD_LOCAL=\"$(date -r \"${BUILD_EPOCH}\" '+%Y-%m-%d %H:%M %z')\"\necho \"note: Hallelujah build version ${BUILD_VERSION} built at ${BUILD_LOCAL}\"\n";
+			shellScript = "set -e\nPB=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nBUILD_VERSION=\"build-unknown\"\nBUILD_EPOCH=\"$(date +%s)\"\nif BUILD_SHA=\"$(git -C \"${SRCROOT}\" rev-parse --short HEAD 2>/dev/null)\"; then\n    # Mark local builds that carry uncommitted changes, but never CI (release tags must match build-<sha>).\n    if [ -z \"${GITHUB_ACTIONS:-}\" ] && [ -n \"$(git -C \"${SRCROOT}\" status --porcelain 2>/dev/null)\" ]; then\n        BUILD_SHA=\"${BUILD_SHA}-dirty\"\n    fi\n    BUILD_VERSION=\"build-${BUILD_SHA}\"\nfi\n/usr/libexec/PlistBuddy -c \"Delete :HallelujahBuildVersion\" \"${PB}\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :HallelujahBuildVersion string ${BUILD_VERSION}\" \"${PB}\"\n/usr/libexec/PlistBuddy -c \"Delete :HallelujahBuildEpoch\" \"${PB}\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :HallelujahBuildEpoch string ${BUILD_EPOCH}\" \"${PB}\"\nBUILD_LOCAL=\"$(date -r \"${BUILD_EPOCH}\" '+%Y-%m-%d %H:%M %z')\"\necho \"note: Hallelujah build version ${BUILD_VERSION} built at ${BUILD_LOCAL}\"\n";
 			showEnvVarsInLog = 0;
 		};
 		8564A7C414FB3688218ABA3D /* [CP] Embed Pods Frameworks */ = {
@@ -535,6 +589,17 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B200000000000000000028 /* CandidatePanel.m in Sources */,
+				B200000000000000000029 /* ConversionEngine.mm in Sources */,
+				B200000000000000000030 /* MarkedTextState.m in Sources */,
+
+				B200000000000000000012 /* PreferenceKeys.m in Sources */,
+				B200000000000000000014 /* InputServices.m in Sources */,
+				B200000000000000000015 /* InputController.mm in Sources */,
+				B200000000000000000016 /* PreferencesWindowController.m in Sources */,
+				B200000000000000000017 /* InputApplicationDelegate.m in Sources */,
+				B200000000000000000018 /* TestInputController.mm in Sources */,
+				B200000000000000000019 /* RimeTestSupport.m in Sources */,
 				3833665922DD6F45004BA2D1 /* TestConversionEngine.mm in Sources */,
 				7A1E00000000000000000003 /* TestRimeEngine.mm in Sources */,
 				7A1E00000000000000000004 /* RimeEngine.mm in Sources */,
@@ -558,6 +623,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				F102C5AA1F4882C80005B03F /* main.mm in Sources */,
+				B200000000000000000011 /* PreferenceKeys.m in Sources */,
+				B200000000000000000013 /* InputServices.m in Sources */,
 				A11122233301 /* CandidatePanelState.m in Sources */,
 				A11122233302 /* CandidatePanel.m in Sources */,
 				A11122233306 /* MarkedTextState.m in Sources */,
@@ -600,7 +667,6 @@
 			baseConfigurationReference = C82BE1A7E1A45D2695354D87 /* Pods-Tests.debug.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -636,7 +702,7 @@
 				INFOPLIST_FILE = Tests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
@@ -646,7 +712,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = us.erlang.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/hallelujah.app/Contents/MacOS/hallelujah";
 			};
 			name = Debug;
 		};
@@ -655,7 +720,6 @@
 			baseConfigurationReference = A9D7E75BEAC2280E777E4B6F /* Pods-Tests.release.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -686,7 +750,7 @@
 				INFOPLIST_FILE = Tests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
@@ -696,7 +760,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = us.erlang.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/hallelujah.app/Contents/MacOS/hallelujah";
 			};
 			name = Release;
 		};
@@ -711,12 +774,15 @@
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_MODEL_TUNING = G5;
 				GCC_OPTIMIZATION_LEVEL = 0;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/librime/dist/include";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/librime/dist/include",
+				);
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "\"$(LOCAL_LIBRARY_DIR)/Input Methods/\"";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = github.dongyuwei.inputmethod.hallelujahInputMethod;
 				PRODUCT_NAME = hallelujah;
 				"USER_HEADER_SEARCH_PATHS[arch=*]" = "\"${PODS_ROOT}/\"/**";
@@ -734,12 +800,15 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_MODEL_TUNING = G5;
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/librime/dist/include";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/librime/dist/include",
+				);
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "\"$(LOCAL_LIBRARY_DIR)/Input Methods/\"";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = github.dongyuwei.inputmethod.hallelujahInputMethod;
 				PRODUCT_NAME = hallelujah;
@@ -778,7 +847,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 			};
@@ -813,7 +882,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 			};

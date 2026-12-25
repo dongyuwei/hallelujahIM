@@ -8,6 +8,7 @@
 @interface TestMarkedTextState : XCTestCase
 @property(nonatomic, strong) MarkedTextState *state;
 @property(nonatomic, strong) NSObject *client;
+
 @end
 
 @implementation TestMarkedTextState
@@ -79,6 +80,16 @@
         XCTAssertNotNil(weakClient);
     }
     XCTAssertNil(weakClient, @"MarkedTextState must not keep the client alive");
+}
+
+- (void)testAttributedStringDifferenceIsNotSkipped {
+    NSDictionary *attrsA = @{@"TestStyleKey" : @"A"};
+    NSDictionary *attrsB = @{@"TestStyleKey" : @"B"};
+    NSAttributedString *first = [[NSAttributedString alloc] initWithString:@"nihao" attributes:attrsA];
+    NSAttributedString *second = [[NSAttributedString alloc] initWithString:@"nihao" attributes:attrsB];
+    [self.state recordAttributedString:first selectionRange:NSMakeRange(5, 0) client:self.client];
+    XCTAssertTrue([self.state isCurrentForAttributedString:first selectionRange:NSMakeRange(5, 0) client:self.client]);
+    XCTAssertFalse([self.state isCurrentForAttributedString:second selectionRange:NSMakeRange(5, 0) client:self.client]);
 }
 
 @end

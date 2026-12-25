@@ -1,34 +1,22 @@
 #import "ConversionEngine.h"
 
+#import "FMDB.h"
 #import "PinyinSegmenter.h"
+#import <AppKit/NSSpellChecker.h>
+#import <JavaScriptCore/JavaScriptCore.h>
+#import <MDCDamerauLevenshtein/MDCDamerauLevenshtein.h>
 
-// The candidate list the panel can show is capped here. The prefix query is
-// capped to the same number: without it a one-character prefix returns
-// thousands of words and pays for sorting every one of them (see
-// wordsStartsWith:).
 static const NSUInteger kMaxCandidates = 50;
-
-// English completions offered in the pinyin panel.
 static const NSUInteger kEnglishCandidateLimit = 3;
-
-// U+10FFFF is the highest Unicode code point, so `prefix + kPrefixUpperBound` is
-// the exclusive end of the B-tree range holding every word that starts with
-// `prefix`.
 static NSString *const kPrefixUpperBound = @"\U0010FFFF";
-
-// Schema version of the bundled words database. It must match the value
-// dictionary/build-sqlite.py writes; the copy in Application Support is
-// refreshed when it is older.
 static const NSInteger kWordsDatabaseSchemaVersion = 3;
 
-// PRAGMA user_version of the database at `path`, or -1 when it cannot be read
-// (missing, unreadable, or written by a build that never set it), which makes
-// the caller replace its copy.
-//
-// Opened read-write on purpose: a WAL database cannot be read over a read-only
-// connection (SQLite has to create the -shm file), and the failed read looks
-// exactly like an unset version - which would re-copy the database on every
-// launch. The app opens this database read-write anyway.
+NSString *HIMSupportDirectory(void) {
+    return [[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support"] stringByAppendingPathComponent:@"hallelujah"];
+}
+
+// Read-write on purpose: opening a WAL database read-only fails when SQLite
+// cannot create -shm, which would misread its schema version and force a copy.
 static NSInteger wordsDatabaseSchemaVersionAtPath(NSString *path) {
     FMDatabase *db = [FMDatabase databaseWithPath:path];
     if (![db open]) {
@@ -39,31 +27,37 @@ static NSInteger wordsDatabaseSchemaVersionAtPath(NSString *path) {
     return version;
 }
 
-NSDictionary *deserializeJSON(NSString *path) {
+static NSDictionary *deserializeJSON(NSString *path) {
+    if (!path) {
+        return nil;
+    }
     NSInputStream *inputStream = [[NSInputStream alloc] initWithFileAtPath:path];
     [inputStream open];
     NSDictionary *dict = [NSJSONSerialization JSONObjectWithStream:inputStream options:0 error:nil];
     [inputStream close];
-    return dict;
+    return [dict isKindOfClass:[NSDictionary class]] ? dict : nil;
 }
 
 @implementation ConversionEngine {
     FMDatabaseQueue *_dbQueue;
     FMDatabaseQueue *_subDbQueue;
-    // Signalled when the background dictionary preload completes; see
-    // -waitForPreparedData.
     dispatch_group_t _prepareGroup;
+    NSString *_supportDirectory;
+    NSBundle *_resourceBundle;
 }
 
-+ (instancetype)sharedEngine {
-    static dispatch_once_t once;
-    static id sharedInstance;
+- (instancetype)init {
+    return [self initWithSupportDirectory:HIMSupportDirectory() bundle:[NSBundle mainBundle]];
+}
 
-    dispatch_once(&once, ^{
-        sharedInstance = [self new];
-        [sharedInstance loadPreparedData];
-    });
-    return sharedInstance;
+- (instancetype)initWithSupportDirectory:(NSString *)supportDirectory bundle:(NSBundle *)bundle {
+    self = [super init];
+    if (self) {
+        _supportDirectory = [supportDirectory copy];
+        _resourceBundle = bundle ?: [NSBundle mainBundle];
+        [self loadPreparedData];
+    }
+    return self;
 }
 
 + (NSInteger)expectedDatabaseSchemaVersion {
@@ -78,24 +72,17 @@ NSDictionary *deserializeJSON(NSString *path) {
     [self initDatabase];
     [self initSubstitutionDatabase];
     self.substitutions = [self loadSubstitutionsFromDB];
-    // JavaScriptCore values are confined to the thread that created them, so
-    // the encoder is built here on the main thread (it is only ~4 ms).
+    // JSValue calls stay on the main thread where the JSContext was created.
     self.phonexEncoder = [self getPhonexEncoder];
-    [self preloadDictionariesInBackground];
+    [self preloadPhonexDictionaryInBackground];
 }
 
-// phonex_encoded_words.json (~11 ms to parse, ~4 MB resident) used to be parsed
-// before [NSApplication run], delaying startup. It is only consulted once the
-// first English keystroke falls through to the spelling suggestions, and until
-// it arrives the phonex lookups are skipped - the same result they would return
-// for an unknown key - so it is loaded on a background queue instead.
-- (void)preloadDictionariesInBackground {
+- (void)preloadPhonexDictionaryInBackground {
     dispatch_group_t group = dispatch_group_create();
     _prepareGroup = group;
     dispatch_group_enter(group);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        // Assigned once, from nil, so a reader on the main thread observes
-        // either nil (lookup skipped) or the finished dictionary.
+        // Atomic property: readers see nil (lookup skipped) or the whole dict.
         self.phonexEncoded = [self getPhonexEncodedWords];
         dispatch_group_leave(group);
     });
@@ -107,15 +94,21 @@ NSDictionary *deserializeJSON(NSString *path) {
     }
 }
 
-- (void)initDatabase {
-    NSString *supportDir = [NSString stringWithFormat:@"%@/Library/Application Support/hallelujah", NSHomeDirectory()];
-    NSString *dbPath = [supportDir stringByAppendingPathComponent:@"words_with_frequency_and_translation_and_ipa.sqlite3"];
-
-    NSString *sourcePath = [[NSBundle mainBundle] pathForResource:@"words_with_frequency_and_translation_and_ipa" ofType:@"sqlite3"];
-    if (!sourcePath) {
-        sourcePath = [[NSBundle bundleForClass:[self class]] pathForResource:@"words_with_frequency_and_translation_and_ipa"
-                                                                      ofType:@"sqlite3"];
+- (NSString *)resourcePathForName:(NSString *)name extension:(NSString *)extension {
+    NSString *path = [_resourceBundle pathForResource:name ofType:extension];
+    if (!path) {
+        path = [[NSBundle mainBundle] pathForResource:name ofType:extension];
     }
+    if (!path) {
+        path = [[NSBundle bundleForClass:[self class]] pathForResource:name ofType:extension];
+    }
+    return path;
+}
+
+- (void)initDatabase {
+    NSString *supportDir = _supportDirectory;
+    NSString *dbPath = [supportDir stringByAppendingPathComponent:@"words_with_frequency_and_translation_and_ipa.sqlite3"];
+    NSString *sourcePath = [self resourcePathForName:@"words_with_frequency_and_translation_and_ipa" extension:@"sqlite3"];
     if (!sourcePath) {
         NSLog(@"[Hallelujah] ERROR: words_with_frequency_and_translation_and_ipa.sqlite3 not found");
         return;
@@ -123,39 +116,22 @@ NSDictionary *deserializeJSON(NSString *path) {
 
     NSFileManager *fileManager = [NSFileManager defaultManager];
     BOOL needsCopy = ![fileManager fileExistsAtPath:dbPath];
-    if (!needsCopy) {
-        // The copy only ever mirrors the bundle - the app issues SELECTs
-        // against it and never writes - so a copy left over from an older
-        // build is replaced rather than patched in place. That is how an
-        // existing install picks up new tables (cedict_pinyin) and the removal of the
-        // unused ones (ngrams).
-        // Any mismatch - older, newer, or unreadable (-1) - is refreshed, since
-        // the bundle is the source of truth for this read-only snapshot.
-        NSInteger version = wordsDatabaseSchemaVersionAtPath(dbPath);
-        if (version != kWordsDatabaseSchemaVersion) {
-            NSLog(@"[Hallelujah] Refreshing words database (schema %ld -> %ld)", (long)version, (long)kWordsDatabaseSchemaVersion);
-            needsCopy = YES;
-        }
+    if (!needsCopy && wordsDatabaseSchemaVersionAtPath(dbPath) != kWordsDatabaseSchemaVersion) {
+        needsCopy = YES;
     }
 
     if (needsCopy) {
         [fileManager createDirectoryAtPath:supportDir withIntermediateDirectories:YES attributes:nil error:nil];
         [fileManager removeItemAtPath:dbPath error:nil];
-        // A WAL database keeps these next to the main file; a stale one must
-        // not be replayed against the fresh copy.
         [fileManager removeItemAtPath:[dbPath stringByAppendingString:@"-wal"] error:nil];
         [fileManager removeItemAtPath:[dbPath stringByAppendingString:@"-shm"] error:nil];
         NSError *error = nil;
         [fileManager copyItemAtPath:sourcePath toPath:dbPath error:&error];
         if (error) {
             NSLog(@"[Hallelujah] ERROR: Failed to copy database: %@", error.localizedDescription);
-            // If the stale copy is still there, run against it: everything but
-            // the pinyin candidates keeps working.
             if (![fileManager fileExistsAtPath:dbPath]) {
                 return;
             }
-        } else {
-            NSLog(@"[Hallelujah] Copied database to user directory: %@", dbPath);
         }
     }
 
@@ -166,24 +142,24 @@ NSDictionary *deserializeJSON(NSString *path) {
 }
 
 - (NSDictionary *)getPhonexEncodedWords {
-    NSString *path = [[NSBundle mainBundle] pathForResource:@"phonex_encoded_words" ofType:@"json"];
-    return deserializeJSON(path);
+    return deserializeJSON([self resourcePathForName:@"phonex_encoded_words" extension:@"json"]);
 }
 
 - (JSValue *)getPhonexEncoder {
-    NSString *scriptPath = [[NSBundle mainBundle] pathForResource:@"phonex" ofType:@"js"];
+    NSString *scriptPath = [self resourcePathForName:@"phonex" extension:@"js"];
     NSString *scriptString = [NSString stringWithContentsOfFile:scriptPath encoding:NSUTF8StringEncoding error:nil];
-
+    if (!scriptString) {
+        NSLog(@"[Hallelujah] ERROR: phonex.js not found or unreadable");
+        return nil;
+    }
     JSContext *context = [[JSContext alloc] init];
     [context evaluateScript:scriptString];
     return context[@"phonex"];
 }
 
 - (void)initSubstitutionDatabase {
-    NSString *supportDir = [NSString stringWithFormat:@"%@/Library/Application Support/hallelujah", NSHomeDirectory()];
-    [[NSFileManager defaultManager] createDirectoryAtPath:supportDir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *dbPath = [supportDir stringByAppendingPathComponent:@"substitutions.sqlite3"];
-
+    [[NSFileManager defaultManager] createDirectoryAtPath:_supportDirectory withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *dbPath = [_supportDirectory stringByAppendingPathComponent:@"substitutions.sqlite3"];
     _subDbQueue = [FMDatabaseQueue databaseQueueWithPath:dbPath];
     [_subDbQueue inDatabase:^(FMDatabase *db) {
         [db executeUpdate:@"CREATE TABLE IF NOT EXISTS substitutions (key TEXT PRIMARY KEY, value TEXT)"];
@@ -191,91 +167,77 @@ NSDictionary *deserializeJSON(NSString *path) {
 }
 
 - (NSDictionary *)loadSubstitutionsFromDB {
-    if (!_subDbQueue)
-        return @{};
-
-    __block NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-    [_subDbQueue inDatabase:^(FMDatabase *db) {
-        FMResultSet *rs = [db executeQuery:@"SELECT key, value FROM substitutions"];
-        while ([rs next]) {
-            dict[[rs stringForColumn:@"key"]] = [rs stringForColumn:@"value"];
-        }
-    }];
+    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+    if (_subDbQueue) {
+        [_subDbQueue inDatabase:^(FMDatabase *db) {
+            FMResultSet *rs = [db executeQuery:@"SELECT key, value FROM substitutions"];
+            while ([rs next]) {
+                NSString *key = [rs stringForColumn:@"key"];
+                NSString *value = [rs stringForColumn:@"value"];
+                if (key && value) {
+                    dict[key.lowercaseString] = value;
+                }
+            }
+            [rs close];
+        }];
+    }
     return [dict copy];
 }
 
 - (NSDictionary *)allSubstitutions {
-    if (!_subDbQueue)
-        return @{};
-    __block NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-    [_subDbQueue inDatabase:^(FMDatabase *db) {
-        FMResultSet *rs = [db executeQuery:@"SELECT key, value FROM substitutions"];
-        while ([rs next]) {
-            dict[[rs stringForColumn:@"key"]] = [rs stringForColumn:@"value"];
-        }
-    }];
-    return [dict copy];
+    return self.substitutions ?: @{};
 }
 
 - (void)addSubstitution:(NSString *)key value:(NSString *)value {
-    if (!_subDbQueue)
+    if (!_subDbQueue || key.length == 0 || value.length == 0) {
         return;
+    }
+    NSString *normalizedKey = key.lowercaseString;
     [_subDbQueue inDatabase:^(FMDatabase *db) {
-        [db executeUpdate:@"INSERT OR REPLACE INTO substitutions (key, value) VALUES (?, ?)", key, value];
+        [db executeUpdate:@"INSERT OR REPLACE INTO substitutions (key, value) VALUES (?, ?)", normalizedKey, value];
     }];
-    // refresh the cached dictionary
     self.substitutions = [self loadSubstitutionsFromDB];
 }
 
 - (void)removeSubstitution:(NSString *)key {
-    if (!_subDbQueue)
+    if (!_subDbQueue || key.length == 0) {
         return;
+    }
+    NSString *normalizedKey = key.lowercaseString;
     [_subDbQueue inDatabase:^(FMDatabase *db) {
-        [db executeUpdate:@"DELETE FROM substitutions WHERE key = ?", key];
+        [db executeUpdate:@"DELETE FROM substitutions WHERE key = ? OR lower(key) = ?", normalizedKey, normalizedKey];
     }];
     self.substitutions = [self loadSubstitutionsFromDB];
 }
 
-// Prefix lookup as a B-tree range instead of `LIKE 'prefix%'`.
-//
-// The LIKE form cannot use idx_word: SQLite's LIKE optimization requires the
-// column to be indexed with the NOCASE collating sequence while the shipped
-// index is BINARY, so every candidate refresh scanned all 140k rows
-// (`SCAN words`, measured ~7.5ms, up to ~11ms for a one-character prefix).
-// `word >= prefix AND word < prefix + U+10FFFF` is the same set of words and
-// does use the index: ~70-400x faster for the three-or-more-character prefixes
-// that dominate English typing. It also stops treating `_` and `%` typed by the
-// user as LIKE wildcards.
-//
-// `prefix` is the lowercased user input and the dictionary is stored
-// lowercased, so byte comparison returns what the case-insensitive LIKE did.
-// The tie-break keeps equal-frequency words in a stable order, and LIMIT
-// matches what the panel can display, which keeps the ORDER BY sorter bounded
-// instead of sorting every match.
 - (NSMutableArray *)wordsStartsWith:(NSString *)prefix {
     return [self wordsStartsWith:prefix limit:kMaxCandidates];
 }
 
+// B-tree range on the BINARY primary key (LIKE '%' cannot use it) and LIMIT keeps
+// the ORDER BY sorter bounded. `_` and `%` stay literal characters.
 - (NSMutableArray *)wordsStartsWith:(NSString *)prefix limit:(NSUInteger)limit {
-    if (!_dbQueue)
+    if (!_dbQueue || prefix.length == 0) {
         return [[NSMutableArray alloc] init];
-    NSString *lowerPrefix = [prefix lowercaseString];
+    }
+    NSString *lowerPrefix = prefix.lowercaseString;
     NSString *upperBound = [lowerPrefix stringByAppendingString:kPrefixUpperBound];
-    __block NSMutableArray *filtered = [[NSMutableArray alloc] init];
+    NSMutableArray *filtered = [[NSMutableArray alloc] init];
     [_dbQueue inDatabase:^(FMDatabase *db) {
         NSString *sql = @"SELECT word FROM words WHERE word >= ? AND word < ? "
                          "ORDER BY frequency DESC, word ASC LIMIT ?";
         FMResultSet *resultSet = [db executeQuery:sql, lowerPrefix, upperBound, @(limit)];
         while ([resultSet next]) {
-            [filtered addObject:[resultSet stringForColumn:@"word"]];
+            NSString *word = [resultSet stringForColumn:@"word"];
+            if (word) {
+                [filtered addObject:word];
+            }
         }
+        [resultSet close];
     }];
     return filtered;
 }
 
-// The lowercase input when it qualifies for English rows (>=4 letters,
-// letters only, not complete pinyin), else nil. Rime keeps the typed case
-// (Hello), so callers lowercase before matching and clone the typed case back.
 - (NSString *)lowercaseNonPinyinInput:(NSString *)input {
     NSString *lower = input.lowercaseString;
     if (lower.length < 4) {
@@ -295,9 +257,6 @@ NSDictionary *deserializeJSON(NSString *path) {
     if (!lower) {
         return @[];
     }
-    // The typed word itself, when it is one, is offered first: without this,
-    // a more frequent longer completion takes row 0 (her -> here, con ->
-    // contact) and space commits a word the user never typed.
     NSMutableArray *words = [[NSMutableArray alloc] init];
     if ([self isDictionaryWord:lower]) {
         [words addObject:lower];
@@ -307,7 +266,7 @@ NSDictionary *deserializeJSON(NSString *path) {
             [words addObject:word];
         }
     }
-    return [self cloneTypedCase:input ontoWords:[self subarrayWithRang:words range:kEnglishCandidateLimit]];
+    return [self cloneTypedCase:input ontoWords:[self subarray:words limit:kEnglishCandidateLimit]];
 }
 
 - (BOOL)isDictionaryWord:(NSString *)word {
@@ -321,10 +280,6 @@ NSDictionary *deserializeJSON(NSString *path) {
     return found;
 }
 
-// Rime's abbreviations match almost any letters (conectivity included), so a
-// guess cannot wait for Rime to come up empty; five letters is the cut
-// instead. The panel can still prioritize Rime rows for strong pinyin with
-// an abbreviated tail; these methods only supply the English candidates.
 - (NSArray<NSString *> *)spellingSuggestionsForNonPinyinInput:(NSString *)input {
     NSString *lower = [self lowercaseNonPinyinInput:input];
     if (lower.length < 5) {
@@ -333,8 +288,6 @@ NSDictionary *deserializeJSON(NSString *path) {
     return [self cloneTypedCase:input ontoWords:[self spellingSuggestionsForInput:lower]];
 }
 
-// Suffix-preserving case clone: the typed letters keep their case (Tes ->
-// Test, Testing), the completion keeps the dictionary's.
 - (NSArray<NSString *> *)cloneTypedCase:(NSString *)input ontoWords:(NSArray<NSString *> *)words {
     if ([input isEqualToString:input.lowercaseString]) {
         return words;
@@ -351,26 +304,27 @@ NSDictionary *deserializeJSON(NSString *path) {
     return cased;
 }
 
-// Fallback for typo'd input: no word starts with the letters, so rank
-// same-sounding dictionary words (conectivity -> connectivity) by edit
-// distance ahead of the system spell checker's guesses.
+- (NSArray *)phonexWordsForInput:(NSString *)input {
+    if (input.length <= 3) {
+        return @[];
+    }
+    NSArray *bucket = self.phonexEncoded[[self phonexEncode:input]];
+    return [self sortByDamerauLevenshteinDistance:bucket inputText:input];
+}
+
 - (NSArray<NSString *> *)spellingSuggestionsForInput:(NSString *)input {
     NSMutableArray *result = [NSMutableArray array];
-    if (input.length > 3) {
-        NSArray *bucket = (self.phonexEncoded)[[self phonexEncode:input]];
-        for (NSString *word in [self sortByDamerauLevenshteinDistance:bucket inputText:input]) {
-            if (![word isEqualToString:input]) {
-                [result addObject:word];
-            }
+    for (NSString *word in [self phonexWordsForInput:input]) {
+        if (![word isEqualToString:input]) {
+            [result addObject:word];
         }
     }
     if (result.count < kEnglishCandidateLimit) {
-        NSSpellChecker *checker = [NSSpellChecker sharedSpellChecker];
-        NSArray *guesses = [checker guessesForWordRange:NSMakeRange(0, input.length)
-                                               inString:input
-                                               language:@"en"
-                                 inSpellDocumentWithTag:0];
-        for (NSString *guess in guesses) {
+        NSArray *guesses = [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, input.length)
+                                                                           inString:input
+                                                                           language:@"en"
+                                                             inSpellDocumentWithTag:0];
+        for (NSString *guess in guesses ?: @[]) {
             if ([guess isEqualToString:input] || [result containsObject:guess]) {
                 continue;
             }
@@ -380,65 +334,71 @@ NSDictionary *deserializeJSON(NSString *path) {
             }
         }
     }
-    return [self subarrayWithRang:result range:kEnglishCandidateLimit];
+    return [self subarray:result limit:kEnglishCandidateLimit];
 }
 
 - (NSString *)phonexEncode:(NSString *)word {
-    if (!self.phonexEncoder) {
+    if (!self.phonexEncoder || word.length == 0) {
         return @"";
     }
     return [[self.phonexEncoder callWithArguments:@[ word ]] toString] ?: @"";
 }
 
 - (NSArray *)getTranslations:(NSString *)word {
-    if (!_dbQueue)
+    if (!_dbQueue) {
         return @[];
+    }
     __block NSArray *translation = @[];
     [_dbQueue inDatabase:^(FMDatabase *db) {
-        NSString *sql = @"SELECT translation FROM words WHERE word = ?";
-        FMResultSet *resultSet = [db executeQuery:sql, word.lowercaseString];
-        if ([resultSet next]) {
-            NSString *transStr = [resultSet stringForColumn:@"translation"];
-            if (transStr && transStr.length > 0) {
-                translation = [transStr componentsSeparatedByString:@"|"];
-            }
+        NSString *transStr = [db stringForQuery:@"SELECT translation FROM words WHERE word = ?", word.lowercaseString];
+        if (transStr.length > 0) {
+            translation = [transStr componentsSeparatedByString:@"|"];
         }
     }];
     return translation;
 }
 
 - (NSString *)getPhoneticSymbolOfWord:(NSString *)candidateString {
-    if (candidateString && candidateString.length > 3) {
-        __block NSString *ipa = nil;
-        NSString *word = candidateString.lowercaseString;
-        [_dbQueue inDatabase:^(FMDatabase *db) {
-            NSString *sql = @"SELECT ipa FROM words WHERE word = ?";
-            FMResultSet *resultSet = [db executeQuery:sql, word];
-            if ([resultSet next]) {
-                ipa = [resultSet stringForColumn:@"ipa"];
-            }
-        }];
-        return ipa;
+    if (!_dbQueue || candidateString.length <= 3) {
+        return nil;
     }
-    return nil;
+    __block NSString *ipa = nil;
+    NSString *word = candidateString.lowercaseString;
+    [_dbQueue inDatabase:^(FMDatabase *db) {
+        FMResultSet *rs = [db executeQuery:@"SELECT ipa FROM words WHERE word = ?", word];
+        if ([rs next]) {
+            ipa = [rs stringForColumn:@"ipa"];
+        }
+        [rs close];
+    }];
+    return ipa;
 }
 
 - (NSString *)getAnnotation:(NSString *)word {
     NSString *input = word.lowercaseString;
-    NSArray *translation = [self getTranslations:input];
-    if (translation && translation.count > 0) {
-        NSString *translationText;
-        NSString *phoneticSymbol = [self getPhoneticSymbolOfWord:input];
-        if (phoneticSymbol.length > 0) {
-            NSArray *list = @[ [NSString stringWithFormat:@"[%@]", phoneticSymbol] ];
-            translationText = [[list arrayByAddingObjectsFromArray:translation] componentsJoinedByString:@"\n"];
-        } else {
-            translationText = [translation componentsJoinedByString:@"\n"];
-        }
-        return translationText;
-    } else {
+    if (!_dbQueue || input.length == 0) {
         return @"";
     }
+    __block NSString *translationStr = nil;
+    __block NSString *ipa = nil;
+    [_dbQueue inDatabase:^(FMDatabase *db) {
+        FMResultSet *rs = [db executeQuery:@"SELECT translation, ipa FROM words WHERE word = ?", input];
+        if ([rs next]) {
+            translationStr = [rs stringForColumn:@"translation"];
+            if (input.length > 3) {
+                ipa = [rs stringForColumn:@"ipa"];
+            }
+        }
+        [rs close];
+    }];
+    if (translationStr.length == 0) {
+        return @"";
+    }
+    NSArray *translation = [translationStr componentsSeparatedByString:@"|"];
+    if (ipa.length > 0) {
+        return [[@[ [NSString stringWithFormat:@"[%@]", ipa] ] arrayByAddingObjectsFromArray:translation] componentsJoinedByString:@"\n"];
+    }
+    return [translation componentsJoinedByString:@"\n"];
 }
 
 - (NSArray *)sortByDamerauLevenshteinDistance:(NSArray *)original inputText:(NSString *)text {
@@ -455,53 +415,46 @@ NSDictionary *deserializeJSON(NSString *path) {
     for (NSDictionary *obj in sorted) {
         [result addObject:obj[@"w"]];
     }
-    return [result copy];
+    return result;
 }
 
 - (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer {
-    NSSpellChecker *checker = [NSSpellChecker sharedSpellChecker];
-    NSRange range = NSMakeRange(0, buffer.length);
-    NSArray *result = [checker guessesForWordRange:range inString:buffer language:@"en" inSpellDocumentWithTag:0];
-
-    if (buffer.length > 3) {
-        NSArray *words = (self.phonexEncoded)[[self phonexEncode:buffer]];
-        NSArray *wordsWithSimilarPhone = [self sortByDamerauLevenshteinDistance:words inputText:buffer];
-        if (wordsWithSimilarPhone && wordsWithSimilarPhone.count > 0) {
-            NSUInteger range = 4;
-            NSMutableArray *finalResult = [NSMutableArray arrayWithArray:[self subarrayWithRang:result range:range]];
-            [finalResult addObjectsFromArray:[self subarrayWithRang:wordsWithSimilarPhone range:range]];
-            return finalResult;
-        }
+    if (buffer.length == 0) {
+        return @[];
+    }
+    NSArray *result = [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, buffer.length)
+                                                                      inString:buffer
+                                                                      language:@"en"
+                                                        inSpellDocumentWithTag:0]
+                          ?: @[];
+    NSArray *phonexWords = [self phonexWordsForInput:buffer];
+    if (phonexWords.count > 0) {
+        NSMutableArray *merged = [NSMutableArray arrayWithArray:[self subarray:result limit:4]];
+        [merged addObjectsFromArray:[self subarray:phonexWords limit:4]];
+        return merged;
     }
     return result;
 }
 
-- (NSArray *)subarrayWithRang:(NSArray *)array range:(NSUInteger)range {
-    NSUInteger count = array.count;
-    NSUInteger limit = count >= range ? range : count;
-    return [array subarrayWithRange:NSMakeRange(0, limit)];
+- (NSArray *)subarray:(NSArray *)array limit:(NSUInteger)limit {
+    return [array subarrayWithRange:NSMakeRange(0, MIN(array.count, limit))];
 }
 
-// The pinyin -> Chinese/English candidates used when the typed input is not an
-// English prefix. They live in the bundled database (dictionary/build-sqlite.py)
-// rather than a parsed cedict.json: that JSON cost ~49 MB resident for 10 MB of
-// text, because every one of its 690k strings was an Objective-C object. Here
-// only the stored row's string is materialised, and the stored list is already
-// capped at kMaxCandidates - the same cap getCandidates: applies afterwards -
-// so nothing that could be displayed is dropped.
+// Stored pinyin rows are pre-capped at kMaxCandidates by build-sqlite.py.
 - (NSArray<NSString *> *)pinyinWordsForInput:(NSString *)pinyin {
     if (!_dbQueue || pinyin.length == 0) {
         return @[];
     }
     __block NSArray<NSString *> *words = @[];
     [_dbQueue inDatabase:^(FMDatabase *db) {
-        FMResultSet *resultSet = [db executeQuery:@"SELECT words FROM cedict_pinyin WHERE pinyin = ?", pinyin];
-        if ([resultSet next]) {
-            NSString *joined = [resultSet stringForColumn:@"words"];
+        FMResultSet *rs = [db executeQuery:@"SELECT words FROM cedict_pinyin WHERE pinyin = ?", pinyin];
+        if ([rs next]) {
+            NSString *joined = [rs stringForColumn:@"words"];
             if (joined.length > 0) {
                 words = [joined componentsSeparatedByString:@"\n"];
             }
         }
+        [rs close];
     }];
     return words;
 }
@@ -510,42 +463,35 @@ NSDictionary *deserializeJSON(NSString *path) {
     NSString *buffer = originalInput.lowercaseString;
     NSMutableArray *result = [[NSMutableArray alloc] init];
 
-    if (buffer && buffer.length > 0) {
-        if (self.substitutions && self.substitutions[buffer]) {
-            [result addObject:self.substitutions[buffer]];
+    if (buffer.length > 0) {
+        NSString *substitution = self.substitutions[buffer];
+        if (substitution) {
+            [result addObject:substitution];
         }
-
         NSMutableArray *filtered = [self wordsStartsWith:buffer];
-        if (filtered && filtered.count > 0) {
+        if (filtered.count > 0) {
             [result addObjectsFromArray:filtered];
         } else {
             [result addObjectsFromArray:[self getSuggestionOfSpellChecker:buffer]];
         }
-
         [result addObjectsFromArray:[self pinyinWordsForInput:buffer]];
 
-        // The typed input is moved to the front, then the whole list is capped,
-        // so the cap has to be applied after the move: the prefix query already
-        // returns at most kMaxCandidates words, and capping before the insert
-        // would let the inserted input push the list one past the limit.
         [result removeObject:buffer];
         [result insertObject:buffer atIndex:0];
         if (result.count > kMaxCandidates) {
-            result = [NSMutableArray arrayWithArray:[result subarrayWithRange:NSMakeRange(0, kMaxCandidates)]];
+            result = [self subarray:result limit:kMaxCandidates].mutableCopy;
         }
     }
 
-    NSMutableArray *result2 = [[NSMutableArray alloc] init];
+    NSMutableArray *casedResult = [[NSMutableArray alloc] init];
     for (NSString *word in result) {
-        if ([word hasPrefix:buffer]) {
-            [result2 addObject:[NSString stringWithFormat:@"%@%@", originalInput, [word substringFromIndex:originalInput.length]]];
+        if (buffer.length > 0 && [word hasPrefix:buffer]) {
+            [casedResult addObject:[originalInput stringByAppendingString:[word substringFromIndex:buffer.length]]];
         } else {
-            [result2 addObject:word];
+            [casedResult addObject:word];
         }
     }
-    NSOrderedSet *orderedSet = [NSOrderedSet orderedSetWithArray:result2];
-    NSArray *arrayWithoutDuplicates = orderedSet.array;
-    return [NSArray arrayWithArray:arrayWithoutDuplicates];
+    return [[NSOrderedSet orderedSetWithArray:casedResult] array];
 }
 
 @end

@@ -6,7 +6,7 @@
 
 # hallelujahIM
 
-hallelujahIM is an english input method with auto-suggestions and spell check features.
+hallelujahIM is an English input method for macOS with auto-suggestions, spell check, pinyin-to-Chinese and text-expander features. Current builds require macOS 13.5 or later.
 
 1. The auto-suggestion words are derived from Google's [1/3 million most frequent English words](http://norvig.com/ngrams/count_1w.txt). I have refined this list to 140,402 words, removing nearly all misspelled ones. Candidate words are sorted by frequency.
 2. HallelujahIM also functions as a Spell-Checker: when you input an incorrect word, it will suggest the right alternatives.
@@ -18,23 +18,22 @@ hallelujahIM is an english input method with auto-suggestions and spell check fe
 8. **Pinyin to Chinese**: Press the right `Command` key to cycle into Pinyin input mode (enable `Enable pinyin (Rime) input` in Preferences first). Type Chinese pinyin and get Chinese hanzi candidates; `space` or a digit key commits the highlighted candidate, `Enter` commits it without a trailing space. The raw pinyin always occupies a configurable candidate position (the 2nd by default, configurable 1st–5th in Preferences); pressing its digit commits the typed input as-is (space follows the commit-word-with-space preference). Non-pinyin input can offer up to three English completions. These lead by default (`book`, `star`), but strong pinyin with a complete prefix of at least three letters covering at least 70% of the input puts three Chinese candidates first (`wend` → 稳定、温度、文档), keeping the English completions after them. Press right `Command` again to cycle back to intelligent English input mode.
 9. **Custom grid candidate panel**: the candidate panel is drawn by the input method itself (`CandidatePanel` + `CandidatePanelState`): a grid of 5–9 columns (default 7; 9 is the ceiling because digits 1-9 are the selection keys), configurable in Preferences, with 50 Rime candidates per page. At most five rows are visible; keyboard navigation scrolls the candidate window at its edges, but no visible scrollbar is drawn. The grid layout follows [SwiftType](https://github.com/mgxv/SwiftType/)'s Grid Panel design: arrow-key navigation, the first `↓` expands the grid, afterwards all four arrows navigate (another `↑` at the first row collapses it), `←`/`→` cycle within the active row, and space/Enter/digit keys commit the highlighted candidate.
 10. **Translation drawn inside the candidate panel (replaces the separate annotation window)**: the highlighted word's phonetic symbol and gloss are drawn as a compact row at the bottom of the panel (auto-hidden when there's no translation) instead of a floating window. Refreshes as you move the highlight.
-11. **Candidate panel skins**: six built-in skins — Matrix (default), Verdant, Carbon, Graphite, Tangerine and Classic — switchable from the `Skin` dropdown on the preference web page, applied live. The five colorful skins are cloned from [Remix-Design/Sogou-Input-Skin](https://github.com/Remix-Design/Sogou-Input-Skin)'s open-source design mockups.
+11. **Candidate panel skins**: six built-in skins — Matrix (default), Verdant, Carbon, Graphite, Tangerine and Classic — switchable from the `Skin` dropdown in the native Preferences window, applied live. The five colorful skins are cloned from [Remix-Design/Sogou-Input-Skin](https://github.com/Remix-Design/Sogou-Input-Skin)'s open-source design mockups.
 
 # download and install
 
 1. download releases
 
-- for **macOS 26.6.2 (Tahoe) and later**: https://github.com/dongyuwei/hallelujahIM/releases/latest, download the .pkg installer.
-- for **older macOS (10.12 ~ 15.x)**: https://github.com/dongyuwei/hallelujahIM/releases/tag/v1.7.2, download the .pkg installer.
-- for macOS 10.9 ~ 10.11(Deprecated version): https://github.com/dongyuwei/hallelujahIM/releases/tag/v1.1.1, deprecated version, need to install the .app manually.
+- for **macOS 13.5 and later**: https://github.com/dongyuwei/hallelujahIM/releases/latest — download the `.pkg` installer.
+- **Legacy release v1.7.2** (for older macOS, without newer features): https://github.com/dongyuwei/hallelujahIM/releases/tag/v1.7.2 — download the `.pkg` installer.
+- for macOS 10.9 ~ 10.11 (deprecated): https://github.com/dongyuwei/hallelujahIM/releases/tag/v1.1.1 — install the `.app` manually.
 - **Windows**: ported to Windows based on PIME，https://github.com/dongyuwei/Hallelujah-Windows, download the .exe installer.
 - Linux：https://github.com/fcitx-contrib/fcitx5-hallelujah, thanks [Qijia Liu](https://github.com/eagleoflqj)！
 - Android: https://github.com/dongyuwei/Hallelujah-Android
 
-2. unzip the app, copy it to `/Library/Input\ Methods/` or `~/Library/Input\ Methods/`
-3. go to `System Preferences` --> `Input Sources` --> click the + --> select English --> select hallelujah
-   ![setup](https://github.com/dongyuwei/NumberInput_IMKit_Sample/blob/master/object-c/hallelujahIM/snapshots/setup.png?raw=true)
-4. switch to hallelujah input method
+2. Open the downloaded `.pkg` installer and follow the prompts (it installs to `/Library/Input Methods/` and registers the input source).
+3. On macOS 14 and later, go to `System Settings` → `Keyboard` → `Input Sources` → `+` → `English` and add `Hallelujah` if it is not listed yet.
+4. Switch to Hallelujah from the input menu.
 
 > **⚠️ Note:** Because this app is not distributed through the App Store and is not signed/notarized with a Developer ID, macOS will show a security warning when you open the .pkg installer. How to get past it depends on your macOS version:
 > - macOS 14 and earlier: right-click the hallelujah .pkg installer and choose `Open` to start the installation.
@@ -45,11 +44,9 @@ hallelujahIM is an english input method with auto-suggestions and spell check fe
 
 # update/reinstall
 
-1. delete the hallelujah from `Input Sources`
-2. kill the old hallelujah Process (kill it by `pkill -9 hallelujah`, check it been killed via `ps ax|grep hallelujah` )
-3. replace the hallelujah app in `/Library/Input Methods/`.
-4. add the hallelujah to `Input Sources`
-5. switch to hallelujah, use it.
+For normal updates, download and run the latest `.pkg` installer; its postinstall script stops the running input method gracefully, refreshes the bundled dictionary copy and re-registers the input source.
+
+If replacing the `.app` manually instead, terminate it with `pkill -x hallelujah` (without `-9`, so librime and SQLite are not killed mid-write), copy the new bundle to `/Library/Input Methods/`, then log out and back in if macOS still shows the old bundle.
 
 # Why it's named hallelujahIM?
 
@@ -60,12 +57,12 @@ Inspired by [hallelujah_autocompletion](https://daringfireball.net/2006/10/halle
 click `Preferences...` in the input method menu to open the native preferences window.
 ![preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/preference.png)
 
-![web-preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/web-preference.png)
 
 - **Enable pinyin (Rime) input**: off by default. When on, the right-`Command` cycle passes through the Pinyin mode, where typing pinyin yields Chinese hanzi candidates; when off, the cycle alternates between intelligent English and traditional English only.
 - **Use left Shift to switch input modes**: off by default. When on, tapping the left `Shift` key cycles the three input modes just like the right `Command` key; holding `Shift` while typing uppercase letters or shortcuts does not switch modes. The right `Command` key always works.
 - **Pinyin raw input candidate position**: the 2nd by default. The typed pinyin always occupies this candidate position in the panel (configurable 1st–5th); pressing its digit commits the typed input as-is. Set it to the 1st and space/Enter commit the raw input.
 - **Grid columns (5-9)**: 7 by default (9 is the ceiling because digits 1-9 are the selection keys; below 5 there is no reason to have a grid at all). Column widths fit the rows that are on screen — the first row while collapsed (so the bar stays compact), the visible rows once expanded (never reserving room for words scrolled out of view). Opening or closing the grid is therefore a deliberate re-fit, and scrolling to another screenful re-fits again, but navigating within a screenful never moves a column. Every cell reserves the same number gutter, so words line up whether or not their row shows selection keys. The first `↓` press expands the panel to all rows, afterwards all four arrow keys navigate (`←`/`→` cycle within the active row, `↑` again at the first row collapses), and space/Enter/digits commit the highlighted candidate. The highlighted word's phonetic and gloss are drawn as a bottom row inside the panel and auto-hide when there's no translation.
+- **Substitutions**: manage shortcut expansions in the native Preferences window. Shortcut keys are matched case-insensitively (e.g. `YEM` and `yem` are equivalent).
 - **Skin**: the candidate panel's palette, `Matrix` by default (dark navy background, teal highlight). Also available: `Verdant` (white, rounded, green highlight), `Carbon` (charcoal, white text), `Graphite` (plain white, black text), `Tangerine` (white with an orange border and highlight) and `Classic` (the original dark palette). Switching applies live; no restart needed. The five colorful skins are cloned from [Remix-Design/Sogou-Input-Skin](https://github.com/Remix-Design/Sogou-Input-Skin).
 
 ## Development

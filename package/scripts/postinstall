@@ -1,54 +1,42 @@
 #!/bin/bash
+set -e
 
-login_user=`/usr/bin/stat -f%Su /dev/console`
-login_uid=`/usr/bin/id -u "${login_user}"`
-USER_HOME=$(eval echo ~${login_user})
+login_user=$(/usr/bin/stat -f%Su /dev/console)
+login_uid=$(/usr/bin/id -u "${login_user}")
+USER_HOME=$(eval echo ~"${login_user}")
 
-# stop any running instance
-pkill -9 hallelujah 2>/dev/null || true
-sleep 1
-pkill -9 hallelujah 2>/dev/null || true
+# Ask for graceful exit first so librime and SQLite are not killed mid-write.
+pkill -x hallelujah 2>/dev/null || true
+for _ in 1 2 3 4 5; do
+    pgrep -x hallelujah >/dev/null || break
+    sleep 0.4
+done
+pkill -9 -x hallelujah 2>/dev/null || true
 
-# remove stale per-user copy
 rm -rf "${USER_HOME}/Library/Input Methods/hallelujah.app/" 2>/dev/null || true
 
-# copy the english dictionary to writable user directory
 DB_DIR="${USER_HOME}/Library/Application Support/hallelujah"
 mkdir -p "${DB_DIR}"
 cp "/Library/Input Methods/hallelujah.app/Contents/Resources/words_with_frequency_and_translation_and_ipa.sqlite3" "${DB_DIR}/"
-# pinyin input is now backed by librime; the old pinyin db is obsolete
+rm -f "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-wal" "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-shm"
 rm -f "${DB_DIR}/pinyin_data.sqlite3"
 chown -R "${login_user}" "${DB_DIR}"
 
-# refresh the user's prefs cache BEFORE touching TIS so HIToolbox sees a
-# clean state and any stale source entries can be re-evaluated.
 launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
 
-# Deactivate any existing entries with our source ID first (deselect+disable).
-# This scrubs stale registrations left behind when a previous install was
-# removed by deleting the .app bundle manually -- without this, reinstalling
-# leaves duplicate entries in the system Input Sources menu.
-# Must run inside the user's Aqua launchd session for TIS changes to persist.
 launchctl asuser "${login_uid}" sudo -u "${login_user}" \
     "/Library/Input Methods/hallelujah.app/Contents/MacOS/hallelujah" --deactivate 2>/dev/null || true
 
-# Let HIToolbox flush the deactivation before we re-register.
 launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
 sleep 1
 
-# register + enable + select inside the user's Aqua launchd session
-# (plain `sudo -u` runs outside the user's GUI session and TIS changes don't
-# persist correctly there, which leaves the IME in a half-registered state)
 launchctl asuser "${login_uid}" sudo -u "${login_user}" \
     "/Library/Input Methods/hallelujah.app/Contents/MacOS/hallelujah" --install
 
-# refresh again so System Settings reflects the new enabled/selected state
 launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
 
-# macOS 26: imklaunchagent validates/caches InputMethodConnectionName per bundle
-# and TextInputSwitcher caches input-source state; restart them so the upgraded
-# bundle takes effect without logout.
+# Restart input-method agents so macOS 26 picks up the upgraded bundle.
 launchctl asuser "${login_uid}" sudo -u "${login_user}" \
     killall imklaunchagent TextInputSwitcher TextInputMenuAgent 2>/dev/null || true
 
-echo "hallelujah input method registered and activated successfully" > /tmp/hallelujah-postinstall
+echo "hallelujah input method registered and activated successfully"

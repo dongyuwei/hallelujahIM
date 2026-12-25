@@ -1,26 +1,36 @@
 #import "MarkedTextState.h"
 
 @implementation MarkedTextState {
-    // Weak: holding the client alive to answer "did we already send this?" is
-    // not worth it, and a deallocated client is never equal to the next one.
     __weak id _client;
-    NSString *_string;
+    NSAttributedString *_attributedString;
     NSRange _selectionRange;
 }
 
 - (BOOL)isCurrentForString:(NSString *)string selectionRange:(NSRange)selectionRange client:(id)client {
-    return client != nil && client == _client && NSEqualRanges(_selectionRange, selectionRange) && [_string isEqualToString:string];
+    if (client == nil || client != _client || !NSEqualRanges(_selectionRange, selectionRange)) {
+        return NO;
+    }
+    return [_attributedString.string isEqualToString:string] && _attributedString.length == string.length;
 }
 
 - (void)recordString:(NSString *)string selectionRange:(NSRange)selectionRange client:(id)client {
+    [self recordAttributedString:[[NSAttributedString alloc] initWithString:string] selectionRange:selectionRange client:client];
+}
+
+- (BOOL)isCurrentForAttributedString:(NSAttributedString *)attrString selectionRange:(NSRange)selectionRange client:(id)client {
+    return client != nil && client == _client && NSEqualRanges(_selectionRange, selectionRange) &&
+           [_attributedString isEqualToAttributedString:attrString];
+}
+
+- (void)recordAttributedString:(NSAttributedString *)attrString selectionRange:(NSRange)selectionRange client:(id)client {
     _client = client;
-    _string = [string copy];
+    _attributedString = [attrString copy];
     _selectionRange = selectionRange;
 }
 
 - (void)forget {
     _client = nil;
-    _string = nil;
+    _attributedString = nil;
     _selectionRange = NSMakeRange(NSNotFound, 0);
 }
 

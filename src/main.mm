@@ -1,21 +1,16 @@
 #import "CandidatePanel.h"
-#import "ConversionEngine.h"
 #import "InputApplicationDelegate.h"
+#import "InputServices.h"
+#import "PreferenceKeys.h"
 #import "RimeEngine.h"
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 #import <InputMethodKit/InputMethodKit.h>
 
-NSUserDefaults *preference;
-ConversionEngine *engine;
-RimeEngine *rimeEngine;
-
-CandidatePanel *sharedCandidates;
-
 static const unsigned char kInstallLocation[] = "/Library/Input Methods/hallelujah.app";
 static NSString *const kSourceID = @"github.dongyuwei.inputmethod.hallelujahInputMethod";
 
-void registerInputSource() {
+static void registerInputSource(void) {
     CFURLRef installedLocationURL =
         CFURLCreateFromFileSystemRepresentation(NULL, kInstallLocation, strlen((const char *)kInstallLocation), NO);
     if (installedLocationURL) {
@@ -25,16 +20,14 @@ void registerInputSource() {
     }
 }
 
-void activateInputSource() {
+static void activateInputSource(void) {
     CFArrayRef sourceList = TISCreateInputSourceList(NULL, true);
     for (int i = 0; i < CFArrayGetCount(sourceList); ++i) {
         TISInputSourceRef inputSource = (TISInputSourceRef)(CFArrayGetValueAtIndex(sourceList, i));
         NSString *sourceID = (__bridge NSString *)(TISGetInputSourceProperty(inputSource, kTISPropertyInputSourceID));
         if ([sourceID isEqualToString:kSourceID]) {
-            // Always enable first; safe to call even if already enabled.
             TISEnableInputSource(inputSource);
             NSLog(@"Enabled input source: %@", sourceID);
-
             CFBooleanRef isSelectable = (CFBooleanRef)TISGetInputSourceProperty(inputSource, kTISPropertyInputSourceIsSelectCapable);
             if (isSelectable && CFBooleanGetValue(isSelectable)) {
                 TISSelectInputSource(inputSource);
@@ -42,10 +35,12 @@ void activateInputSource() {
             }
         }
     }
-    CFRelease(sourceList);
+    if (sourceList) {
+        CFRelease(sourceList);
+    }
 }
 
-void deactivateInputSource() {
+static void deactivateInputSource(void) {
     CFArrayRef sourceList = TISCreateInputSourceList(NULL, true);
     for (int i = (int)CFArrayGetCount(sourceList); i > 0; --i) {
         TISInputSourceRef inputSource = (TISInputSourceRef)(CFArrayGetValueAtIndex(sourceList, i - 1));
@@ -56,81 +51,45 @@ void deactivateInputSource() {
             NSLog(@"Deselected and disabled input source: %@", sourceID);
         }
     }
-    CFRelease(sourceList);
-}
-
-void initPreference() {
-    preference = [NSUserDefaults standardUserDefaults];
-    NSDictionary *defaultPrefs = @{
-        @"commitWordWithSpace" : @YES,
-        @"showTranslation" : @YES,
-        @"gridCandidateColumns" : @(kCandidateGridDefaultColumns),
-        @"candidatePanelSkin" : @"matrix",
-        @"enablePinyinInput" : @NO,
-        @"enableLeftShiftInputModeSwitch" : @NO,
-        @"pinyinRawInputCandidatePosition" : @(2)
-    };
-    [preference registerDefaults:defaultPrefs];
-}
-
-// Starts librime when the pinyin preference is on; called at launch and again
-// from the preference page when pinyin input is turned on later (both paths
-// run on the main queue, and every step is idempotent, so they cannot
-// interleave or double-start). Defined with C linkage for WebServer.m.
-extern "C" void startRimeEngine() {
-    if (![preference boolForKey:@"enablePinyinInput"]) {
-        return;
+    if (sourceList) {
+        CFRelease(sourceList);
     }
-    NSString *sharedDataDir = [[[NSBundle mainBundle] sharedSupportPath] stringByAppendingPathComponent:@"rime-data"];
-    NSString *userDataDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/hallelujah/rime"];
-    [rimeEngine startWithSharedDataDir:sharedDataDir userDataDir:userDataDir];
-
-    // Loading the schema costs ~30 ms on the first session, which otherwise
-    // lands on the user's first pinyin keystroke.
-    [rimeEngine warmUpSession];
 }
 
 int main(int argc, char *argv[]) {
-    // Printed on every launch, including --install/--deactivate, so the exact
-    // build can be read back from Console.app when a user reports a problem.
     NSLog(@"[Hallelujah] version %@ built %@", [InputApplicationDelegate buildVersion], [InputApplicationDelegate buildDate] ?: @"unknown");
 
     if (argc > 1 && !strcmp("--deactivate", argv[1])) {
         deactivateInputSource();
         return 0;
     }
-
     if (argc > 1 && !strcmp("--install", argv[1])) {
         registerInputSource();
-        // Give HIToolbox a moment to pick up the freshly-registered bundle
-        // before we try to enable/select it.
         [NSThread sleepForTimeInterval:0.5];
         activateInputSource();
         return 0;
     }
 
+    NSApplication *app = [NSApplication sharedApplication];
+    InputServices *services = [InputServices sharedServices];
+    [services.candidatePanel setGridColumns:[services.preferences integerForKey:HIMPreferenceGridColumns]];
+    [services.candidatePanel setSkin:[services.preferences stringForKey:HIMPreferenceSkin]];
+
+    [[NSBundle mainBundle] loadNibNamed:@"PreferencesMenu" owner:app topLevelObjects:nil];
+
+    // librime starts after launch on the main queue (kept synchronous off the
+    // first pinyin keystroke); warmUpSession absorbs schema loading there.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [services startRimeEngineIfEnabled];
+    });
+
+    // Create the server only after preferences, services and menu are ready.
     NSString *identifier = [NSBundle mainBundle].bundleIdentifier;
     NSString *connectionName = [identifier stringByAppendingString:@"_Connection"];
     IMKServer *server = [[IMKServer alloc] initWithName:connectionName bundleIdentifier:identifier];
+    (void)server;
 
-    initPreference();
-    sharedCandidates = [[CandidatePanel alloc] init];
-    [sharedCandidates setGridColumns:[preference integerForKey:@"gridCandidateColumns"]];
-    [sharedCandidates setSkin:[preference stringForKey:@"candidatePanelSkin"]];
-
-    engine = [ConversionEngine sharedEngine];
-
-    rimeEngine = [RimeEngine sharedEngine];
-    // Pinyin input is opt-in, so librime is only started when its preference
-    // is on. Queued for the moment the run loop starts: no input is being
-    // handled yet, so the start cost is invisible.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        startRimeEngine();
-    });
-
-    [[NSBundle mainBundle] loadNibNamed:@"PreferencesMenu" owner:[NSApplication sharedApplication] topLevelObjects:nil];
-
-    [[NSApplication sharedApplication] run];
-    [rimeEngine shutdown];
+    [app run];
+    [services.rimeEngine shutdown];
     return 0;
 }

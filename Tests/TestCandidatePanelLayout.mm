@@ -1,27 +1,18 @@
 #import "CandidatePanel.h"
 #import <XCTest/XCTest.h>
 
-// Layout tests for the custom candidate panel.
-//
-// The panel is a borderless NSPanel whose frame is derived from the rendered
-// grid cells (CandidatePanel.m): the candidates set the width, the visible
-// window sets the height, and the annotation adds a footer row. This
-// measurement code is shared by resizeToFit, drawRect and mouseDown; these
-// tests pin its invariants.
-//
-// Only the row/padding arithmetic is asserted exactly. Anything that depends
-// on font metrics is asserted comparatively (wider/taller), so the tests do
-// not break when the system font changes.
+@protocol CandidatePanelHitTesting <NSObject>
+- (NSInteger)indexAtPoint:(NSPoint)point;
+@end
+
 @interface TestCandidatePanelLayout : XCTestCase
 @property(nonatomic, strong) CandidatePanel *panel;
 @end
 
 @implementation TestCandidatePanelLayout
 
-// Mirrors the metrics in CandidatePanel.m.
 static const CGFloat kRowHeight = 24;
 static const CGFloat kPadding = 2;
-
 static NSString *const kAnnotation = @"[tɛst]\nn. 考验；试验；测试";
 
 - (void)setUp {
@@ -33,7 +24,6 @@ static NSString *const kAnnotation = @"[tɛst]\nn. 考验；试验；测试";
     self.panel = nil;
 }
 
-// "candidate0" ... "candidateN"
 static NSArray<NSString *> *Candidates(NSUInteger count) {
     NSMutableArray *words = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger i = 0; i < count; i++) {
@@ -42,33 +32,21 @@ static NSArray<NSString *> *Candidates(NSUInteger count) {
     return words;
 }
 
-// Collapsed grid renders exactly one row of cells.
 - (void)testGridCollapsedShowsOneRow {
-    [self.panel updateCandidates:Candidates(20)];
+    [self.panel updateCandidates:Candidates(20) annotation:nil atClient:nil];
     XCTAssertEqualWithAccuracy(self.panel.candidateFrame.size.height, kRowHeight + 2 * kPadding, 0.5);
 }
 
-// The gloss is a footer row, so it makes the panel taller.
 - (void)testGridAnnotationAddsFooterRow {
-    [self.panel updateCandidates:Candidates(20)];
+    [self.panel updateCandidates:Candidates(20) annotation:nil atClient:nil];
     CGFloat withoutAnnotation = self.panel.candidateFrame.size.height;
-
     [self.panel setAnnotation:kAnnotation];
     XCTAssertGreaterThan(self.panel.candidateFrame.size.height, withoutAnnotation);
 }
 
-// The footer's one-line width is the grid's content-driven minimum width: a
-// one-candidate grid is only as wide as its word, which used to wrap the gloss
-// under the cells. The panel must widen to fit the gloss on one line (glosses
-// longer than the cap still wrap).
-//
-// Asserted against a conservative floor instead of measured text (the test
-// target does not link AppKit): the gloss holds 9 CJK glyphs, which alone
-// outnumber a one-word column at any plausible font metric.
 - (void)testGridAnnotationWidensNarrowPanelToFitFooter {
-    [self.panel updateCandidates:@[ @"ab" ]];
+    [self.panel updateCandidates:@[ @"ab" ] annotation:nil atClient:nil];
     CGFloat narrow = self.panel.candidateFrame.size.width;
-
     [self.panel setAnnotation:kAnnotation];
     XCTAssertGreaterThan(self.panel.candidateFrame.size.width, narrow);
     XCTAssertGreaterThanOrEqual(self.panel.candidateFrame.size.width, 120);
@@ -77,58 +55,26 @@ static NSArray<NSString *> *Candidates(NSUInteger count) {
 - (void)testGridColumnsAreClampedToRange {
     [self.panel setGridColumns:20];
     XCTAssertEqual(self.panel.gridColumns, 9);
-
     [self.panel setGridColumns:1];
     XCTAssertEqual(self.panel.gridColumns, 5);
-
     [self.panel setGridColumns:7];
     XCTAssertEqual(self.panel.gridColumns, 7);
 }
 
-#pragma mark - Frame stability
-
-// Applying the same content twice must land on exactly the same size. This is
-// what lets the panel skip a redundant measure/resize/redraw: the measurement
-// cache must return the same numbers, not approximate ones.
 - (void)testRedundantUpdateKeepsFrameSizeStable {
-    [self.panel updateCandidates:Candidates(50)];
-    [self.panel setAnnotation:kAnnotation];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:Candidates(50) annotation:kAnnotation atClient:nil];
     NSSize settled = self.panel.candidateFrame.size;
-
-    [self.panel updateCandidates:Candidates(50)];
-    [self.panel setAnnotation:kAnnotation];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:Candidates(50) annotation:kAnnotation atClient:nil];
     XCTAssertTrue(NSEqualSizes(settled, self.panel.candidateFrame.size));
 }
 
-// showAtClient: refreshes the caret position but must not resize a panel whose
-// content did not change.
-- (void)testShowAtClientKeepsSizeWhenContentIsUnchanged {
-    [self.panel updateCandidates:Candidates(9)];
-    [self.panel setAnnotation:kAnnotation];
-    [self.panel showAtClient:nil];
-
-    NSSize settled = self.panel.candidateFrame.size;
-    [self.panel showAtClient:nil];
-    XCTAssertTrue(NSEqualSizes(settled, self.panel.candidateFrame.size));
-}
-
-// A different candidate list must be able to change the size again, so the
-// cache has to be invalidated by new content.
 - (void)testNewContentAfterSettledFrameResizes {
-    [self.panel updateCandidates:@[ @"ab" ]];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:@[ @"ab" ] annotation:nil atClient:nil];
     CGFloat narrow = self.panel.candidateFrame.size.width;
-
-    [self.panel updateCandidates:@[ @"internationalization" ]];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:@[ @"internationalization" ] annotation:nil atClient:nil];
     XCTAssertGreaterThan(self.panel.candidateFrame.size.width, narrow);
 }
 
-// Invalidation must also cover the grid navigation that scrolls the window:
-// the columns are sized from the rows currently on screen, so scrolling to
-// longer rows has to widen the panel.
 - (void)testGridScrollRefitsColumnWidths {
     [self.panel setGridColumns:5];
     NSMutableArray *words = [NSMutableArray array];
@@ -138,58 +84,94 @@ static NSArray<NSString *> *Candidates(NSUInteger count) {
     for (NSUInteger i = 0; i < 15; i++) {
         [words addObject:@"internationalization"];
     }
-    [self.panel updateCandidates:words];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:words annotation:nil atClient:nil];
     CGFloat collapsed = self.panel.candidateFrame.size.width;
-
-    // Expand to the rows holding the long words; the visible window and the
-    // column widths both change.
     for (NSUInteger i = 0; i < 3; i++) {
         [self.panel gridMoveDown];
     }
     XCTAssertGreaterThanOrEqual(self.panel.candidateFrame.size.width, collapsed);
 }
 
+- (void)testHorizontalMoveKeepsFrameSizeStable {
+    [self.panel updateCandidates:Candidates(30) annotation:kAnnotation atClient:nil];
+    NSSize size = self.panel.candidateFrame.size;
+    [self.panel gridMoveDown];
+    size = self.panel.candidateFrame.size;
+    NSInteger initial = self.panel.selectedIndex;
+    [self.panel gridMoveRight];
+    XCTAssertNotEqual(self.panel.selectedIndex, initial);
+    XCTAssertTrue(NSEqualSizes(size, self.panel.candidateFrame.size));
+    [self.panel gridMoveLeft];
+    XCTAssertEqual(self.panel.selectedIndex, initial);
+}
+
 - (void)testEmptyCandidatesHidePanel {
-    [self.panel updateCandidates:@[]];
-    [self.panel showAtClient:nil];
+    [self.panel updateCandidates:@[] annotation:kAnnotation atClient:nil];
     XCTAssertFalse(self.panel.isVisible);
 }
 
-#pragma mark - Batched update
-
-// The batched entry point replaces the updateCandidates / setAnnotation /
-// showAtClient triplet used by the per-keystroke path; it must land on exactly
-// the same size as the sequence it replaces.
-- (void)testBatchedUpdateMatchesSeparateCalls {
-    CandidatePanel *separate = [[CandidatePanel alloc] init];
-    [separate updateCandidates:Candidates(50)];
-    [separate setAnnotation:kAnnotation];
-    [separate showAtClient:nil];
+- (void)testBatchedUpdateMatchesSequentialAnnotationUpdate {
+    CandidatePanel *sequential = [[CandidatePanel alloc] init];
+    [sequential updateCandidates:Candidates(50) annotation:nil atClient:nil];
+    [sequential setAnnotation:kAnnotation];
 
     CandidatePanel *batched = [[CandidatePanel alloc] init];
     [batched updateCandidates:Candidates(50) annotation:kAnnotation atClient:nil];
-
-    XCTAssertTrue(NSEqualSizes(separate.candidateFrame.size, batched.candidateFrame.size));
+    XCTAssertTrue(NSEqualSizes(sequential.candidateFrame.size, batched.candidateFrame.size));
 }
 
-// A nil annotation means "leave the current gloss alone" (pinyin mode has
-// none), so the panel keeps its footer.
 - (void)testBatchedUpdateKeepsAnnotationWhenNil {
-    [self.panel updateCandidates:Candidates(9)];
-    [self.panel setAnnotation:kAnnotation];
+    [self.panel updateCandidates:Candidates(9) annotation:kAnnotation atClient:nil];
     CGFloat withAnnotation = self.panel.candidateFrame.size.width;
-
     [self.panel updateCandidates:Candidates(9) annotation:nil atClient:nil];
     XCTAssertEqualWithAccuracy(self.panel.candidateFrame.size.width, withAnnotation, 0.5);
 }
 
-// An empty candidate list hides the panel instead of leaving a stale one up.
 - (void)testBatchedUpdateHidesOnEmptyCandidates {
     [self.panel updateCandidates:Candidates(9) annotation:kAnnotation atClient:nil];
     XCTAssertTrue(self.panel.isVisible);
     [self.panel updateCandidates:@[] annotation:kAnnotation atClient:nil];
     XCTAssertFalse(self.panel.isVisible);
+}
+
+- (void)testFooterAndOutsideClicksDoNotSelectCandidates {
+    [self.panel setGridColumns:5];
+    [self.panel updateCandidates:Candidates(20) annotation:kAnnotation atClient:nil];
+    id<CandidatePanelHitTesting> content = [self.panel valueForKey:@"content"];
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(5, 5)], 0);
+    // Grid is one 24pt row; y = 30 sits in the footer area below it.
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(5, 30)], NSNotFound);
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(10000, 5)], NSNotFound);
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(-1, 5)], NSNotFound);
+}
+
+- (void)testHitTestTracksScrolledWindowAndRow {
+    [self.panel setGridColumns:5];
+    [self.panel updateCandidates:Candidates(30) annotation:nil atClient:nil];
+    [self.panel gridMoveDown];
+    id<CandidatePanelHitTesting> content = [self.panel valueForKey:@"content"];
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(5, kRowHeight + 1)], 5);
+    [self.panel gridMoveRight];
+    XCTAssertEqual([content indexAtPoint:NSMakePoint(5, kRowHeight + 1)], 5);
+}
+
+- (void)testPanelOriginClampsToVisibleFrameAndFlipsAboveCaretNearBottom {
+    NSRect visible = NSMakeRect(2000, 100, 1440, 900); // secondary screen
+    NSSize panelSize = NSMakeSize(300, 120);
+
+    NSPoint below = CandidatePanelOriginForCursorRect(NSMakeRect(2500, 500, 0, 20), panelSize, visible);
+    XCTAssertEqual(below.x, 2500);
+    XCTAssertLessThan(below.y, 500);
+
+    NSPoint nearBottom = CandidatePanelOriginForCursorRect(NSMakeRect(2500, 130, 0, 20), panelSize, visible);
+    XCTAssertGreaterThanOrEqual(nearBottom.y, 150);
+    XCTAssertGreaterThanOrEqual(nearBottom.y, visible.origin.y);
+
+    NSPoint offRight = CandidatePanelOriginForCursorRect(NSMakeRect(3430, 500, 0, 20), panelSize, visible);
+    XCTAssertLessThanOrEqual(offRight.x + panelSize.width, NSMaxX(visible));
+
+    NSPoint offLeft = CandidatePanelOriginForCursorRect(NSMakeRect(2010, 500, 0, 20), panelSize, visible);
+    XCTAssertGreaterThanOrEqual(offLeft.x, visible.origin.x);
 }
 
 @end

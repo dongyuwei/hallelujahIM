@@ -17,7 +17,7 @@
 @property(nonatomic, readonly) NSUInteger numberActiveColor;
 @property(nonatomic, readonly) NSUInteger pillColor; // highlight behind the active cell
 
-// The skin IDs the preference page offers, in display order.
+// The skin IDs the preferences window offers, in display order.
 + (NSArray<NSString *> *)allSkinIDs;
 
 + (NSString *)defaultSkinID;

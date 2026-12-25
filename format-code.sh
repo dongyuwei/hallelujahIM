@@ -1,7 +1,9 @@
-if ! [ -x "$(command -v clang-format)" ]; then
-  echo 'Error: clang-format is not installed.'
-  brew install clang-format
+#!/bin/sh
+set -eu
+
+if ! command -v clang-format >/dev/null 2>&1; then
+  echo 'Error: clang-format is not installed. Run: brew install clang-format' >&2
+  exit 1
 fi
 
-ls src/*.* | xargs clang-format -i
-ls Tests/*.* | xargs clang-format -i
+find src Tests -type f \( -name '*.h' -o -name '*.m' -o -name '*.mm' \) -print0 | xargs -0 clang-format -i
