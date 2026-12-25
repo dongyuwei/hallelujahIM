@@ -1,36 +1,77 @@
 #!/bin/bash
+# Builds a per-user .pkg installing into ~/Library/Input Methods (currentUserHome domain).
+# No root/sudo needed to build or install.
+# Optional: PKG_POSTINSTALL_ACTION=none|logout, APP_PATH=/path/to/hallelujah.app (skip build)
+set -euo pipefail
 
-## PKG_POSTINSTALL_ACTION=logout bash package/build-package.bash
+if [ "$(id -u)" -eq 0 ]; then
+    echo "build-package.bash builds a per-user package and does not need sudo. Run without sudo." >&2
+    exit 1
+fi
 
-set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-cd "$(dirname $0)"
-PROJECT_ROOT=$(cd ..; pwd)
+VERSION=$(date "+%Y%m%d%H%M%S")
+GIT_HASH=$(git -C "${PROJECT_ROOT}" rev-parse --short HEAD)
+if [ -n "$(git -C "${PROJECT_ROOT}" status --porcelain -- src package Info.plist project.pbxproj hallelujah.xcodeproj 2>/dev/null)" ]; then
+    GIT_HASH="${GIT_HASH}-dirty"
+fi
 
-Version=`date "+%Y%m%d%H%M%S"`
-GitHash=`git -C "${PROJECT_ROOT}" rev-parse --short HEAD`
+APP_SOURCE="${APP_PATH:-/tmp/hallelujah/build/release/hallelujah.app}"
+if [ -z "${APP_PATH:-}" ]; then
+    bash "${PROJECT_ROOT}/build.sh"
+fi
+if [ ! -d "${APP_SOURCE}" ]; then
+    echo "ERROR: App bundle not found at ${APP_SOURCE}" >&2
+    exit 1
+fi
 
-pushd ${PROJECT_ROOT}
-sh build.sh
-popd
-
-rm -f /tmp/hallelujah-*.pkg
-rm -rf /tmp/hallelujah/build/release/root/
-mkdir -p /tmp/hallelujah/build/release/root
-cp -R /tmp/hallelujah/build/release/hallelujah.app /tmp/hallelujah/build/release/root/
-
-
-# Allow overriding postinstall-action via env var (e.g. PKG_POSTINSTALL_ACTION=logout)
 POSTINSTALL_ACTION="${PKG_POSTINSTALL_ACTION:-none}"
-sed "s/__POSTINSTALL_ACTION__/${POSTINSTALL_ACTION}/" \
-    "${PROJECT_ROOT}/package/PackageInfo" \
-    > /tmp/hallelujah/build/release/PackageInfo
+case "${POSTINSTALL_ACTION}" in
+    none) ON_CONCLUSION="none" ;;
+    logout) ON_CONCLUSION="RequireLogout" ;;
+    restart) ON_CONCLUSION="RequireRestart" ;;
+    shutdown) ON_CONCLUSION="RequireShutdown" ;;
+    *)
+        echo "ERROR: Invalid PKG_POSTINSTALL_ACTION '${POSTINSTALL_ACTION}' (expected none, logout, restart or shutdown)" >&2
+        exit 1
+        ;;
+esac
 
+for script_file in "${PROJECT_ROOT}/package/scripts"/*; do
+    name=$(basename "${script_file}")
+    if [ "${name}" != "preinstall" ] && [ "${name}" != "postinstall" ]; then
+        echo "ERROR: Unexpected file in package/scripts: ${name}" >&2
+        exit 1
+    fi
+done
+
+STAGE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/him-pkg.XXXXXX")
+cleanup_stage() {
+    rm -rf "${STAGE_DIR}"
+}
+trap cleanup_stage EXIT INT TERM
+
+COMPONENT_NAME="Hallelujah-component.pkg"
 pkgbuild \
-    --info /tmp/hallelujah/build/release/PackageInfo \
-    --root "/tmp/hallelujah/build/release/root" \
+    --component "${APP_SOURCE}" \
     --identifier "github.dongyuwei.inputmethod.hallelujahInputMethod" \
-    --version ${Version} \
-    --install-location "/Library/Input Methods" \
+    --version "${VERSION}" \
+    --install-location "Library/Input Methods" \
     --scripts "${PROJECT_ROOT}/package/scripts" \
-    /tmp/hallelujah-${Version}-${GitHash}.pkg
+    "${STAGE_DIR}/${COMPONENT_NAME}"
+
+sed -e "s/__ON_CONCLUSION__/${ON_CONCLUSION}/g" \
+    -e "s/__COMPONENT_PKG__/${COMPONENT_NAME}/g" \
+    "${PROJECT_ROOT}/package/Distribution" > "${STAGE_DIR}/Distribution.xml"
+
+OUTPUT_PKG="/tmp/hallelujah-${VERSION}-${GIT_HASH}.pkg"
+rm -f "${OUTPUT_PKG}"
+
+productbuild \
+    --distribution "${STAGE_DIR}/Distribution.xml" \
+    --package-path "${STAGE_DIR}" \
+    "${OUTPUT_PKG}"
+
+echo "Built per-user package (installs into ~/Library/Input Methods): ${OUTPUT_PKG}"

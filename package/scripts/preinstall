@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+
+# Stop running input method processes before Installer unpacks payload over the
+# bundle path (postinstall runs after payload unpack).
+pkill -x hallelujah 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pgrep -x hallelujah >/dev/null || break
+    sleep 0.3
+done
+pkill -9 -x hallelujah 2>/dev/null || true
+exit 0

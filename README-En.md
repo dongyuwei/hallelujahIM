@@ -31,7 +31,7 @@ hallelujahIM is an English input method for macOS with auto-suggestions, spell c
 - Linux：https://github.com/fcitx-contrib/fcitx5-hallelujah, thanks [Qijia Liu](https://github.com/eagleoflqj)！
 - Android: https://github.com/dongyuwei/Hallelujah-Android
 
-2. Open the downloaded `.pkg` installer and follow the prompts (it installs to `/Library/Input Methods/` and registers the input source).
+2. Open the downloaded `.pkg` installer and follow the prompts (installs per-user into `~/Library/Input Methods/` for the installing user without root, and attempts to register/enable/select it). On macOS 26 and later, Apple blocks persistent auto-registration/enablement for **unnotarized** third-party input methods: if Hallelujah does not appear in the input menu right away, **log out and back in** (the login scan persists registration) or add it manually as described in step 3.
 3. On macOS 14 and later, go to `System Settings` → `Keyboard` → `Input Sources` → `+` → `English` and add `Hallelujah` if it is not listed yet.
 4. Switch to Hallelujah from the input menu.
 
@@ -46,7 +46,7 @@ hallelujahIM is an English input method for macOS with auto-suggestions, spell c
 
 For normal updates, download and run the latest `.pkg` installer; its postinstall script stops the running input method gracefully, refreshes the bundled dictionary copy and re-registers the input source.
 
-If replacing the `.app` manually instead, terminate it with `pkill -x hallelujah` (without `-9`, so librime and SQLite are not killed mid-write), copy the new bundle to `/Library/Input Methods/`, then log out and back in if macOS still shows the old bundle.
+If replacing the `.app` manually instead, terminate it with `pkill -x hallelujah` (without `-9`, so librime and SQLite are not killed mid-write), copy the new bundle to `~/Library/Input Methods/` (or `/Library/Input Methods/` for all users, which needs sudo), then log out and back in if macOS still shows the old bundle.
 
 # Why it's named hallelujahIM?
 

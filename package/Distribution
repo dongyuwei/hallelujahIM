@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>Hallelujah</title>
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <pkg-ref id="github.dongyuwei.inputmethod.hallelujahInputMethod"/>
+    <options customize="never" rootVolumeOnly="false"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="github.dongyuwei.inputmethod.hallelujahInputMethod"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="github.dongyuwei.inputmethod.hallelujahInputMethod" visible="false">
+        <pkg-ref id="github.dongyuwei.inputmethod.hallelujahInputMethod"/>
+    </choice>
+    <pkg-ref id="github.dongyuwei.inputmethod.hallelujahInputMethod" onConclusion="__ON_CONCLUSION__">__COMPONENT_PKG__</pkg-ref>
+</installer-gui-script>

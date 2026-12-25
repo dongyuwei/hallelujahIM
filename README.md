@@ -36,7 +36,7 @@
 - Android: https://github.com/dongyuwei/Hallelujah-Android 测试版
 - iOS: https://github.com/my-private-code/Luckey-SimpleKeyboard 测试版
 
-2. 打开下载后的 hallelujah .pkg 文件，会自动安装、注册、激活哈利路亚输入法。
+2. 打开下载后的 hallelujah .pkg 文件，会按“仅当前用户”方式安装到 `~/Library/Input Methods/`（无需 root，也不会安装到系统目录），安装后会尝试自动注册、启用。注意：macOS 26 及以上对**未做 Developer ID 公证**的第三方输入法限制自动持久注册/启用——若安装后未自动出现在输入法菜单中，请**退出当前用户重新登录**（登录扫描会持久化注册），或按下方提示在 Input Sources 中手动 `+` 添加 Hallelujah。
 
 > **⚠️ Attention:** Mac系统如果本输入法不能正常使用，请退出当前用户重新登录，在 Input source 中手动删除再重新添加 Hallelujah 输入法.
 

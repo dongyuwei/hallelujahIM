@@ -1,42 +1,67 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 login_user=$(/usr/bin/stat -f%Su /dev/console)
-login_uid=$(/usr/bin/id -u "${login_user}")
-USER_HOME=$(eval echo ~"${login_user}")
+if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then
+    login_user="${SUDO_USER:-${USER:-}}"
+fi
+if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then
+    echo "hallelujah postinstall: cannot determine target user for user-domain install" >&2
+    exit 1
+fi
 
-# Ask for graceful exit first so librime and SQLite are not killed mid-write.
-pkill -x hallelujah 2>/dev/null || true
-for _ in 1 2 3 4 5; do
-    pgrep -x hallelujah >/dev/null || break
-    sleep 0.4
-done
-pkill -9 -x hallelujah 2>/dev/null || true
+USER_HOME=$(/usr/bin/dscl . -read "/Users/${login_user}" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+USER_HOME=${USER_HOME:-$(eval echo ~"${login_user}")}
 
-rm -rf "${USER_HOME}/Library/Input Methods/hallelujah.app/" 2>/dev/null || true
+TARGET_DIR="${USER_HOME}/Library/Input Methods"
+TARGET_APP="${TARGET_DIR}/hallelujah.app"
+APP_BIN="${TARGET_APP}/Contents/MacOS/hallelujah"
+
+if [ -d "/Library/Input Methods/hallelujah.app" ]; then
+    rm -rf "/Library/Input Methods/hallelujah.app" || true
+fi
+
+mkdir -p "${TARGET_DIR}"
+if [ ! -x "${APP_BIN}" ]; then
+    echo "ERROR: Expected bundle not found at ${TARGET_APP}" >&2
+    exit 1
+fi
+if [ "$(id -u)" -eq 0 ]; then
+    chown -R "${login_user}" "${TARGET_APP}"
+    chown "${login_user}" "${TARGET_DIR}" 2>/dev/null || true
+fi
 
 DB_DIR="${USER_HOME}/Library/Application Support/hallelujah"
 mkdir -p "${DB_DIR}"
-cp "/Library/Input Methods/hallelujah.app/Contents/Resources/words_with_frequency_and_translation_and_ipa.sqlite3" "${DB_DIR}/"
-rm -f "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-wal" "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-shm"
-rm -f "${DB_DIR}/pinyin_data.sqlite3"
-chown -R "${login_user}" "${DB_DIR}"
+if [ -f "${TARGET_APP}/Contents/Resources/words_with_frequency_and_translation_and_ipa.sqlite3" ]; then
+    cp "${TARGET_APP}/Contents/Resources/words_with_frequency_and_translation_and_ipa.sqlite3" "${DB_DIR}/"
+    rm -f "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-wal" \
+          "${DB_DIR}/words_with_frequency_and_translation_and_ipa.sqlite3-shm"
+    rm -f "${DB_DIR}/pinyin_data.sqlite3"
+    if [ "$(id -u)" -eq 0 ]; then
+        chown -R "${login_user}" "${DB_DIR}"
+    fi
+fi
 
-launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
+as_target_user() {
+    if [ "$(id -u)" -eq 0 ]; then
+        /usr/bin/sudo -u "${login_user}" /usr/bin/env HOME="${USER_HOME}" "$@"
+    else
+        HOME="${USER_HOME}" "$@"
+    fi
+}
 
-launchctl asuser "${login_uid}" sudo -u "${login_user}" \
-    "/Library/Input Methods/hallelujah.app/Contents/MacOS/hallelujah" --deactivate 2>/dev/null || true
+if as_target_user "${APP_BIN}" --install; then
+    as_target_user "${APP_BIN}" --enable || true
+    as_target_user "${APP_BIN}" --select || true
+    if as_target_user "${APP_BIN}" --verify; then
+        echo "hallelujah input method installed into ${TARGET_APP}, enabled and selected for ${login_user}"
+    else
+        echo "hallelujah installed into ${TARGET_APP}; automatic enablement is not persisted yet by macOS."
+        echo "Log out and back in (login scan persists registration) or add Hallelujah in System Settings -> Keyboard -> Input Sources -> +."
+    fi
+else
+    echo "hallelujah installed into ${TARGET_APP}, but TIS registration failed. Please add it in System Settings -> Keyboard -> Input Sources -> +."
+fi
 
-launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
-sleep 1
-
-launchctl asuser "${login_uid}" sudo -u "${login_user}" \
-    "/Library/Input Methods/hallelujah.app/Contents/MacOS/hallelujah" --install
-
-launchctl asuser "${login_uid}" sudo -u "${login_user}" killall -HUP cfprefsd 2>/dev/null || true
-
-# Restart input-method agents so macOS 26 picks up the upgraded bundle.
-launchctl asuser "${login_uid}" sudo -u "${login_user}" \
-    killall imklaunchagent TextInputSwitcher TextInputMenuAgent 2>/dev/null || true
-
-echo "hallelujah input method registered and activated successfully"
+exit 0
