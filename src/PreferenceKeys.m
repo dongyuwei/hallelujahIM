@@ -3,6 +3,7 @@
 #import "CandidatePanelState.h"
 
 NSString *const HIMPreferenceCommitWordWithSpace = @"commitWordWithSpace";
+NSString *const HIMPreferenceAutoCapitalizeSentences = @"autoCapitalizeSentences";
 NSString *const HIMPreferenceShowTranslation = @"showTranslation";
 NSString *const HIMPreferenceGridColumns = @"gridCandidateColumns";
 NSString *const HIMPreferenceSkin = @"candidatePanelSkin";
@@ -18,6 +19,7 @@ NSString *const HIMPreferenceVoiceSoundEnabled = @"voiceSoundEnabled";
 void HIMRegisterDefaultPreferences(NSUserDefaults *preferences) {
     [preferences registerDefaults:@{
         HIMPreferenceCommitWordWithSpace : @YES,
+        HIMPreferenceAutoCapitalizeSentences : @NO,
         HIMPreferenceShowTranslation : @YES,
         HIMPreferenceGridColumns : @(kCandidateGridDefaultColumns),
         HIMPreferenceSkin : @"matrix",
