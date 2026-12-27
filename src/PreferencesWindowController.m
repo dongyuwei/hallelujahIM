@@ -91,7 +91,7 @@ static const CGFloat kMaxTableHeight = 160;
     self = [super initWithWindow:nil];
     if (self) {
         _services = services;
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 713)
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 739)
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
@@ -117,6 +117,12 @@ static const CGFloat kMaxTableHeight = 160;
     NSButton *commitWithSpace = [NSButton checkboxWithTitle:@"Commit word with space" target:self action:@selector(toggleCommitWithSpace:)];
     commitWithSpace.state =
         [_services.preferences boolForKey:HIMPreferenceCommitWordWithSpace] ? NSControlStateValueOn : NSControlStateValueOff;
+
+    NSButton *autoCapitalize = [NSButton checkboxWithTitle:@"Automatically capitalize sentences"
+                                                    target:self
+                                                    action:@selector(toggleAutoCapitalize:)];
+    autoCapitalize.state =
+        [_services.preferences boolForKey:HIMPreferenceAutoCapitalizeSentences] ? NSControlStateValueOn : NSControlStateValueOff;
 
     NSPopUpButton *gridColumns = [[NSPopUpButton alloc] init];
     for (NSInteger n = 5; n <= 9; n++) {
@@ -231,6 +237,7 @@ static const CGFloat kMaxTableHeight = 160;
         prefsHeader,
         showTranslation,
         commitWithSpace,
+        autoCapitalize,
         columnsRow,
         skinRow,
         enablePinyin,
@@ -371,6 +378,10 @@ static const CGFloat kMaxTableHeight = 160;
     [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceCommitWordWithSpace];
 }
 
+- (void)toggleAutoCapitalize:(NSButton *)sender {
+    [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceAutoCapitalizeSentences];
+}
+
 - (void)chooseGridColumns:(NSPopUpButton *)sender {
     // CandidatePanelState clamps; store the accepted value.
     [_services.candidatePanel setGridColumns:sender.selectedTag];
@@ -420,7 +431,7 @@ static const CGFloat kMaxTableHeight = 160;
     _autoCandidate1Row.hidden = !isAutoDetect;
     _autoCandidate2Row.hidden = !isAutoDetect;
     if (self.window) {
-        CGFloat targetH = isAutoDetect ? 883.0 : 713.0;
+        CGFloat targetH = isAutoDetect ? 909.0 : 739.0;
         NSSize contentSize = self.window.contentView.frame.size;
         if (fabs(contentSize.height - targetH) > 1.0) {
             [self.window setContentSize:NSMakeSize(560, targetH)];

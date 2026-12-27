@@ -14,6 +14,7 @@
 #import "RimeKeymap.h"
 #import "VoiceInputService.h"
 #import "VoiceInputSupport.h"
+#import "SentenceCapitalization.h"
 
 typedef NSInteger KeyCode;
 static const KeyCode KEY_RETURN = 36, KEY_SPACE = 49, KEY_DELETE = 51, KEY_ESC = 53, KEY_ARROW_DOWN = 125, KEY_ARROW_UP = 126,
@@ -472,6 +473,12 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 
     unichar ch = characters.length > 0 ? [characters characterAtIndex:0] : 0;
     if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+        if (!hasBufferedText) {
+            _capitalizeComposition = [_preferences boolForKey:HIMPreferenceAutoCapitalizeSentences] && HIMShouldCapitalizeClient(sender);
+            if (_capitalizeComposition) {
+                characters = HIMUppercaseInitial(characters);
+            }
+        }
         [self originalBufferAppend:characters];
         [self refreshEnglishCandidates];
         _panelHighlight = 0;
@@ -577,6 +584,7 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 
 - (void)reset {
     [self forgetMarkedText];
+    _capitalizeComposition = NO;
     [self setComposedBuffer:@""];
     [self setOriginalBuffer:@""];
     _candidates = [NSMutableArray array];
@@ -664,7 +672,15 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 }
 
 - (void)refreshEnglishCandidates {
-    _candidates = [NSMutableArray arrayWithArray:[_conversionEngine getCandidates:[self originalBuffer]]];
+    NSArray<NSString *> *candidates = [_conversionEngine getCandidates:[self originalBuffer]];
+    if (_capitalizeComposition) {
+        NSMutableArray<NSString *> *capitalized = [NSMutableArray arrayWithCapacity:candidates.count];
+        for (NSString *candidate in candidates) {
+            [capitalized addObject:HIMUppercaseInitial(candidate)];
+        }
+        candidates = [[NSOrderedSet orderedSetWithArray:capitalized] array];
+    }
+    _candidates = [NSMutableArray arrayWithArray:candidates];
 }
 
 - (void)candidatePanel:(CandidatePanel *)panel clickedIndex:(NSInteger)index {

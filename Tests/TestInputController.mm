@@ -5,12 +5,16 @@
 #import "PreferenceKeys.h"
 #import "RimeEngine.h"
 #import "RimeTestSupport.h"
+#import "SentenceCapitalization.h"
 #import <InputMethodKit/InputMethodKit.h>
 #import <XCTest/XCTest.h>
 
 @interface MockTextClient : NSObject
 @property(nonatomic, strong) NSMutableArray<NSString *> *insertedTexts;
 @property(nonatomic, strong) NSMutableArray<NSAttributedString *> *markedTexts;
+@property(nonatomic, copy) NSString *context;
+@property(nonatomic) NSRange selection;
+@property(nonatomic) BOOL denyContext;
 @end
 
 @implementation MockTextClient
@@ -20,6 +24,7 @@
     if (self) {
         _insertedTexts = [NSMutableArray array];
         _markedTexts = [NSMutableArray array];
+        _selection = NSMakeRange(NSNotFound, 0);
     }
     return self;
 }
@@ -39,6 +44,17 @@
     if (lineHeightRectangle) {
         *lineHeightRectangle = NSMakeRect(100, 500, 0, 20);
     }
+}
+
+- (NSRange)selectedRange {
+    return self.selection;
+}
+
+- (NSAttributedString *)attributedSubstringFromRange:(NSRange)range {
+    if (self.denyContext || !self.context || NSMaxRange(range) > self.context.length) {
+        return nil;
+    }
+    return [[NSAttributedString alloc] initWithString:[self.context substringWithRange:range]];
 }
 
 - (void)overrideKeyboardWithKeyboardNamed:(NSString *)keyboardName {
@@ -129,6 +145,62 @@ static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags)
 - (void)tapRightCommandWithFlagsOnRelease:(NSEventModifierFlags)flags {
     [self.controller handleEvent:FlagsChanged(54, NSEventModifierFlagCommand) client:self.client];
     [self.controller handleEvent:FlagsChanged(54, flags) client:self.client];
+}
+
+- (void)testSentenceCapitalizationContext {
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"  ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"Hello world. ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"Are you here? ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"Hello! ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"End of paragraph\n  ", NO));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"He said \"Hi!\" ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"Hello ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"example.", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"Mr. ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"e.g. ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"  ", NO));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(nil, YES));
+}
+
+- (void)testSentenceCapitalizationUsesClientContextAndPreference {
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.context = @"";
+    self.client.selection = NSMakeRange(0, 0);
+    [self typeString:@"hello"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"Hello");
+    XCTAssertTrue([self.controller handleEvent:KeyDown(49, @" ") client:self.client]);
+    XCTAssertEqualObjects(self.client.insertedTexts.lastObject, @"Hello ");
+
+    self.client.context = @"Hello ";
+    self.client.selection = NSMakeRange(self.client.context.length, 0);
+    [self typeString:@"world"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"world");
+    XCTAssertTrue([self.controller handleEvent:KeyDown(47, @".") client:self.client]);
+    XCTAssertEqualObjects(self.client.insertedTexts.lastObject, @"world.");
+
+    self.client.context = @"Hello world. ";
+    self.client.selection = NSMakeRange(self.client.context.length, 0);
+    [self typeString:@"how"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"How");
+    NSArray<NSString *> *candidates = [self.controller valueForKey:@"_candidates"];
+    XCTAssertTrue([candidates.firstObject hasPrefix:@"H"]);
+    XCTAssertTrue([self.controller handleEvent:KeyDown(49, @" ") client:self.client]);
+
+    [self.preferences setBool:NO forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.context = @"";
+    self.client.selection = NSMakeRange(0, 0);
+    [self typeString:@"hello"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"hello");
+}
+
+- (void)testSentenceCapitalizationSkipsUnavailableContext {
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.context = @"Hello world. ";
+    self.client.selection = NSMakeRange(self.client.context.length, 0);
+    self.client.denyContext = YES;
+    [self typeString:@"hello"];
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"hello");
 }
 
 - (void)testTypingSendsOneMarkedTextPerKeyAndSpaceCommitsOnce {

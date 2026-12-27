@@ -57,6 +57,8 @@ Inspired by [hallelujah_autocompletion](https://daringfireball.net/2006/10/halle
 
 ![preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/preference.png)
 
+**Sentence capitalization**: Enable `Automatically capitalize sentences` in Preferences (off by default). Intelligent English mode capitalizes the first letter at the start of a document, after a newline, or after sentence-ending punctuation followed by a space. Common abbreviations and pinyin mode remain unchanged; clients that do not provide surrounding text keep the existing behavior.
+
 ## Development
 
 Building, debugging, testing, packaging, data storage and implementation notes live in [dev-guide.md](dev-guide.md). Run `sh format-code.sh` before submitting a PR.

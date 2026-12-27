@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 FOUNDATION_EXPORT NSString *const HIMPreferenceCommitWordWithSpace;
+FOUNDATION_EXPORT NSString *const HIMPreferenceAutoCapitalizeSentences;
 FOUNDATION_EXPORT NSString *const HIMPreferenceShowTranslation;
 FOUNDATION_EXPORT NSString *const HIMPreferenceGridColumns;
 FOUNDATION_EXPORT NSString *const HIMPreferenceSkin;

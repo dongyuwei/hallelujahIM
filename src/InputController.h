@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, InputMode) {
 @interface InputController : IMKInputController {
     NSMutableString *_composedBuffer;
     NSMutableString *_originalBuffer;
+    BOOL _capitalizeComposition;
     NSMutableArray<NSString *> *_candidates;
     InputMode _inputMode;
     NSUInteger _rimeSession;
