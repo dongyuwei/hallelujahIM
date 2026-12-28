@@ -4,8 +4,13 @@
 #import "ConversionEngine.h"
 #import "PreferenceKeys.h"
 #import "RimeEngine.h"
+#import "TinyAsrEngine.h"
+#import "VoiceInputService.h"
+#import "VoiceModelManager.h"
 
-@implementation InputServices
+@implementation InputServices {
+    VoiceInputService *_voiceInputService;
+}
 
 + (instancetype)sharedServices {
     static InputServices *shared;
@@ -32,6 +37,15 @@
         HIMRegisterDefaultPreferences(preferences);
     }
     return self;
+}
+
+- (VoiceInputService *)voiceInputService {
+    if (!_voiceInputService) {
+        _voiceInputService = [[VoiceInputService alloc] initWithPreferences:self.preferences
+                                                               modelManager:[[VoiceModelManager alloc] init]
+                                                                  asrEngine:[[TinyAsrEngine alloc] init]];
+    }
+    return _voiceInputService;
 }
 
 - (void)startRimeEngineIfEnabled {

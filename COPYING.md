@@ -6,6 +6,16 @@ See the [LICENSE](LICENSE) file for details.
 FMDB is licensed under the MIT License:
 https://github.com/ccgus/fmdb/blob/master/LICENSE.txt
 
+tinyasr (`https://github.com/dkaraush/tinyasr`), statically linked into hallelujah
+for on-device voice input, and the tinyasr model files (bundled in the `zh` and `en`
+variants or downloaded by the app), are licensed under the GNU General Public
+License v3.0 or later (see LICENSE).
+
+Tinyasr model training attribution: models were trained primarily on YODAS v3
+(ESPnet, https://huggingface.co/datasets/espnet/yodas3, licensed under CC BY 3.0,
+https://creativecommons.org/licenses/by/3.0/). Voice activity detection uses
+Silero VAD (https://github.com/snakers4/silero-vad), licensed under MIT.
+
 The extended dictionary `rime-data/cs_ai.dict.yaml` is redistributed from
 [mizorewww/rime-qwen-freq v0.4.0](https://github.com/mizorewww/rime-qwen-freq/releases/tag/v0.4.0)
 under the following license:

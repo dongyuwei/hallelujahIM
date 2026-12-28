@@ -65,6 +65,8 @@
 	<false/>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hallelujah uses the microphone for on-device voice input. Audio is recognized locally and never uploaded.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>TICapsLockLanguageSwitchCapable</key>

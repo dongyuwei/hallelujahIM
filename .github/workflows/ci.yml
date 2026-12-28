@@ -21,6 +21,20 @@ jobs:
       - name: Install CocoaPods dependencies
         run: pod install
 
+      - name: Set up Rust Apple targets
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache tinyasr static library and model cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            tinyasr/dist
+            tinyasr/model-cache
+            tinyasr/models-unpacked
+          key: tinyasr-${{ hashFiles('scripts/get-tinyasr.sh') }}
+
       - name: Run unit tests
         run: sh unit-tests.sh
 
@@ -42,15 +56,33 @@ jobs:
       - name: Install CocoaPods dependencies
         run: pod install
 
-      - name: Build installer package
-        run: PKG_POSTINSTALL_ACTION=logout bash package/build-package.bash
+      - name: Set up Rust Apple targets
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache tinyasr static library and model cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            tinyasr/dist
+            tinyasr/model-cache
+            tinyasr/models-unpacked
+          key: tinyasr-${{ hashFiles('scripts/get-tinyasr.sh') }}
+
+      - name: Build base app and four voice-model variants
+        env:
+          VARIANT_OUT_DIR: /tmp/hallelujah-variants
+        run: |
+          bash build.sh
+          PKG_POSTINSTALL_ACTION=logout bash scripts/build-asr-variants.sh
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VARIANT_OUT_DIR: /tmp/hallelujah-variants
         run: |
           set -euo pipefail
-          PKG="$(ls -t /tmp/hallelujah-*.pkg | head -n 1)"
           SHA="$(git rev-parse --short HEAD)"
           TAG="build-${SHA}"
           SUBJECT="$(git log -1 --pretty=format:'%s' HEAD)"
@@ -62,7 +94,20 @@ jobs:
           done
           CHANGELOG="$(git log --pretty=format:'%s' "$RANGE" | head -n 30)"
 
+          ASSETS=()
+          for f in "${VARIANT_OUT_DIR}"/*.pkg "${VARIANT_OUT_DIR}"/*.app.zip; do
+            ASSETS+=("$f")
+          done
+
           NOTES="Automated release built from commit ${SHA}."
+          NOTES="${NOTES}
+
+          Four voice-enabled builds are attached (voice input is off by default; enable it and pick a language (default English) in Preferences, then tap Right Option to start/stop and Esc to cancel):
+          - default: no bundled ASR model; models are downloaded locally on first use (hf-mirror.com / GitHub speed-raced)
+          - zh: bundles the Chinese model (zh.tzf, Simplified + Traditional)
+          - en: bundles the English model (en-es-it-pt.tzf, used as English only)
+          - both: bundles both Chinese and English models (zero model download for zh-Hans / zh-Hant / en)
+          Each variant is provided as a per-user .pkg installer and a manual-install .app.zip."
           if [ -n "$CHANGELOG" ]; then
             NOTES="$(printf '%s\n\n%s' "$NOTES" "$CHANGELOG")"
           fi
@@ -71,7 +116,7 @@ jobs:
             gh release delete "$TAG" --yes --cleanup-tag
           fi
 
-          gh release create "$TAG" "$PKG" \
+          gh release create "$TAG" "${ASSETS[@]}" \
             --title "$TITLE" \
             --notes "$NOTES" \
             --prerelease

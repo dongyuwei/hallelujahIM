@@ -3,6 +3,7 @@ set -euo pipefail
 
 # pinyin mode needs librime; fetch the pinned prebuild if it is not there yet
 sh scripts/get-librime.sh
+sh scripts/get-tinyasr.sh
 
 xcodebuild -version
 clang -v

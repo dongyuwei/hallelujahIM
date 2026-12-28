@@ -13,8 +13,9 @@ bash build.sh
 Do not override `CONFIGURATION_BUILD_DIR` when invoking `xcodebuild` (it breaks Pods header search paths); pass `-derivedDataPath` instead. Do not `sudo codesign --force` over Developer ID signatures or strip entitlements/hardened runtime.
 
 Key entry points:
-- `bash build.sh` — clean Release build; app copied to `/tmp/hallelujah/build/release/hallelujah.app`.
-- `sh unit-tests.sh` — XCTest suite (headless, must not touch real user Rime/dictionary data).
+- `bash build.sh` — clean Release build; app copied to `/tmp/hallelujah/build/release/hallelujah.app`. Requires Rust/cargo (via rustup) on the FIRST tinyasr build only; `scripts/get-tinyasr.sh` caches universal `libtinyasr.a` in `tinyasr/dist/` keyed by stamp (pinned commit + script SHA + rustc version) and skips Rust compilation on subsequent calls in milliseconds.
+- `sh unit-tests.sh` — XCTest suite (headless, must not touch real user Rime/dictionary data or trigger microphone permission prompts). Fetches the pinned tinyasr static library and the `zh` and `tinylid` models (`scripts/fetch-asr-models.sh zh lid`) into gitignored `tinyasr/` for offline ASR tests.
+- `bash scripts/build-asr-variants.sh` — from one built base app (or `APP_PATH`), produces four `.pkg` and `.app.zip` variants in `/tmp/hallelujah-variants`: `default` (no bundled model; on-demand download), `zh` (bundles `zh.tzf` + VAD), `en` (bundles `en-es-it-pt.tzf` + VAD), `both` (bundles both `zh.tzf` and `en-es-it-pt.tzf` + VAD). CI `release` job uploads all 4 variants (8 assets) to the prerelease.
 - `sh dev.sh` (no sudo) — local install into `~/Library/Input Methods/hallelujah.app` only; unregisters stale LaunchServices `hallelujah.app` paths outside the install target.
 - `bash package/build-package.bash` (no sudo) — per-user `.pkg` installing into `~/Library/Input Methods` (`PKG_POSTINSTALL_ACTION=logout` to request logout on conclusion; `APP_PATH=...` to skip rebuild).
 
@@ -39,6 +40,16 @@ Keep only necessary comments: concise and to the point; delete stale or non-esse
 ## Database design
 
 Schema design should fully consider query patterns and include appropriate indexes.
+
+## Voice input (tinyasr)
+
+- Off by default (`enableVoiceInput = NO`). Configured ONLY in the Preferences window (enable checkbox, language popup, model status, Download Model / Cancel buttons + progress bar, model download source popup); the input-method menu (`InputApplicationDelegate` / `PreferencesMenu.xib`) intentionally has NO voice items (avoiding IMK menu serialization/dispatch pitfalls). Start/stop is via Right Option shortcut only; ESC cancels. Language (`voiceInputLanguage`, default `en`) offers `auto` (Auto-detect via tinylid) plus all 94 canonical language codes from `VoiceLanguageCatalog` (covering all 38 tinyasr `.tzf` models' non-redundant groups). Each tinyasr session still recognizes exactly ONE language (no code-switching); variants like `zh-Hans`/`zh-Hant` share `zh.tzf`.
+- Shortcut: solo tap of Right Option (keyCode 61) within 0.6 s on release. Must have no intervening `KeyDown`/`KeyUp`/other modifier `FlagsChanged`, and no Cmd/Shift/Control/Function flag held at press or release (Caps Lock ignored) — `HIMVoiceTriggerHandleEvent` in `src/VoiceInputSupport.h`. ESC cancels active voice.
+- HUD preview (`VoiceInputPanel`, non-activating `NSPanel`) shows `partial`; only `commit` events from tinyasr are inserted via `insertText:` (do not load `tinypar`, which can emit `replace` events).
+- Microphone permission needs `NSMicrophoneUsageDescription` (in `Info.plist`). All tinyasr session and tinylid calls run on one serial queue (`TinyAsrEngine`); ASR models are LRU-cached per `.tzf` path (at most 2 models in RAM, ~90 MB) and `tinylid` (`tinylid.bin`) is cached separately. Downloaded models live in `~/Library/Application Support/hallelujah/asr/` and are verified by SHA-256 + size of the **uncompressed** bytes (`VoiceLanguageCatalog` holds hashes for all 38 `.tzf` files, VAD, and `tinylid.bin`; gzip streams can differ between HF and GitHub).
+- Model download in Preferences: switching language (or turning voice on with a missing model) schedules a 0.8 s debounced auto-download when `enableVoiceInput` is YES; explicit `Download Model` button starts immediately; `Cancel` cancels; `_voiceDownloadSeq` drops stale callbacks from superseded/cancelled downloads; missing models also auto-download on first voice use via Right Option.
+- Download source preference `voiceDownloadSource`: `auto` (1.8 s throughput-window probe comparing bytes downloaded over the window between `hf-mirror.com` and GitHub raw), `mirror` (hf-mirror first), `github` (GitHub first). Failed slow sources are deprioritized for subsequent files in the same batch.
+- Auto-detect (`voiceInputLanguage == "auto"`): candidate set is `voiceAutoCandidates` (CSV, default `"zh-Hans,en"`), chosen in Preferences via two dropdowns shown only in `auto` mode (1st dropdown: 94 languages; 2nd: `None` + 94 languages so user picks 1 or at most 2; duplicate picks swap). `tinylid_detect` receives ONLY these 1–2 codes in `candidates`, so it never detects or downloads models for other languages. Downloads VAD + `tinylid.bin` first (~5.5 MB gz), buffers mic PCM while `tinylid_detect` checks staged confidence windows (2.5 s @ 0.70, 5 s @ 0.60, 8 s accept best; silence `status==0` waits without advancing), downloads the detected language's model while continuing to buffer mic audio (cap 90 s), then starts one single-language session and replays buffered PCM before live mic frames (handed off atomically under lock onto `TinyAsrEngine`'s serial queue).
 
 ## User notifications and manual testing
 

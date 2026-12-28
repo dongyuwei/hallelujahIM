@@ -76,6 +76,23 @@
 		B200000000000000000028 /* CandidatePanel.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233402 /* CandidatePanel.m */; };
 		B200000000000000000029 /* ConversionEngine.mm in Sources */ = {isa = PBXBuildFile; fileRef = 386E1BFF22DC5E9B000C6DCF /* ConversionEngine.mm */; };
 		B200000000000000000030 /* MarkedTextState.m in Sources */ = {isa = PBXBuildFile; fileRef = A11122233408 /* MarkedTextState.m */; };
+		C30B00000000000000000001 /* VoiceInputSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000002 /* VoiceInputSupport.m */; };
+		C30B00000000000000000011 /* VoiceInputSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000002 /* VoiceInputSupport.m */; };
+		C30B00000000000000000002 /* VoiceModelManager.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000004 /* VoiceModelManager.m */; };
+		C30B00000000000000000012 /* VoiceModelManager.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000004 /* VoiceModelManager.m */; };
+		C30B00000000000000000003 /* TinyAsrEngine.mm in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000006 /* TinyAsrEngine.mm */; };
+		C30B00000000000000000013 /* TinyAsrEngine.mm in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000006 /* TinyAsrEngine.mm */; };
+		C30B00000000000000000004 /* VoiceAudioCapture.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000008 /* VoiceAudioCapture.m */; };
+		C30B00000000000000000014 /* VoiceAudioCapture.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000008 /* VoiceAudioCapture.m */; };
+		C30B00000000000000000005 /* VoiceInputPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000A /* VoiceInputPanel.m */; };
+		C30B00000000000000000015 /* VoiceInputPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000A /* VoiceInputPanel.m */; };
+		C30B00000000000000000006 /* VoiceInputService.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000C /* VoiceInputService.m */; };
+		C30B00000000000000000016 /* VoiceInputService.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000C /* VoiceInputService.m */; };
+		C30B00000000000000000021 /* libtinyasr.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000D /* libtinyasr.a */; };
+		C30B00000000000000000022 /* libtinyasr.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000D /* libtinyasr.a */; };
+		C30B00000000000000000030 /* TestVoiceInput.mm in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000E /* TestVoiceInput.mm */; };
+		C30B00000000000000000040 /* VoiceLanguageCatalog.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000010 /* VoiceLanguageCatalog.m */; };
+		C30B00000000000000000041 /* VoiceLanguageCatalog.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000010 /* VoiceLanguageCatalog.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -196,6 +213,22 @@
 		B200000000000000000005 /* TestInputController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = TestInputController.mm; sourceTree = "<group>"; };
 		B200000000000000000006 /* RimeTestSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeTestSupport.h; sourceTree = "<group>"; };
 		B200000000000000000007 /* RimeTestSupport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RimeTestSupport.m; sourceTree = "<group>"; };
+		C30A00000000000000000001 /* VoiceInputSupport.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceInputSupport.h; path = src/VoiceInputSupport.h; sourceTree = "<group>"; };
+		C30A00000000000000000002 /* VoiceInputSupport.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceInputSupport.m; path = src/VoiceInputSupport.m; sourceTree = "<group>"; };
+		C30A00000000000000000003 /* VoiceModelManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceModelManager.h; path = src/VoiceModelManager.h; sourceTree = "<group>"; };
+		C30A00000000000000000004 /* VoiceModelManager.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceModelManager.m; path = src/VoiceModelManager.m; sourceTree = "<group>"; };
+		C30A00000000000000000005 /* TinyAsrEngine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TinyAsrEngine.h; path = src/TinyAsrEngine.h; sourceTree = "<group>"; };
+		C30A00000000000000000006 /* TinyAsrEngine.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = TinyAsrEngine.mm; path = src/TinyAsrEngine.mm; sourceTree = "<group>"; };
+		C30A00000000000000000007 /* VoiceAudioCapture.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceAudioCapture.h; path = src/VoiceAudioCapture.h; sourceTree = "<group>"; };
+		C30A00000000000000000008 /* VoiceAudioCapture.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceAudioCapture.m; path = src/VoiceAudioCapture.m; sourceTree = "<group>"; };
+		C30A00000000000000000009 /* VoiceInputPanel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceInputPanel.h; path = src/VoiceInputPanel.h; sourceTree = "<group>"; };
+		C30A0000000000000000000A /* VoiceInputPanel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceInputPanel.m; path = src/VoiceInputPanel.m; sourceTree = "<group>"; };
+		C30A0000000000000000000B /* VoiceInputService.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceInputService.h; path = src/VoiceInputService.h; sourceTree = "<group>"; };
+		C30A0000000000000000000C /* VoiceInputService.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceInputService.m; path = src/VoiceInputService.m; sourceTree = "<group>"; };
+		C30A0000000000000000000D /* libtinyasr.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libtinyasr.a; path = tinyasr/dist/lib/libtinyasr.a; sourceTree = "<group>"; };
+		C30A0000000000000000000E /* TestVoiceInput.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = TestVoiceInput.mm; sourceTree = "<group>"; };
+		C30A0000000000000000000F /* VoiceLanguageCatalog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceLanguageCatalog.h; path = src/VoiceLanguageCatalog.h; sourceTree = "<group>"; };
+		C30A00000000000000000010 /* VoiceLanguageCatalog.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceLanguageCatalog.m; path = src/VoiceLanguageCatalog.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -207,6 +240,7 @@
 				B200000000000000000021 /* Carbon.framework in Frameworks */,
 				B200000000000000000022 /* Cocoa.framework in Frameworks */,
 				3833665322DC8160004BA2D1 /* JavaScriptCore.framework in Frameworks */,
+				C30B00000000000000000022 /* libtinyasr.a in Frameworks */,
 				8E90E6AE1DD558B60385D996 /* Pods_Tests.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -222,6 +256,7 @@
 				E93074B70A5C264700470842 /* InputMethodKit.framework in Frameworks */,
 				DCF77A16FF93189F6E0F9759 /* Pods_hallelujah.framework in Frameworks */,
 				7A1E00000000000000000006 /* librime.1.dylib in Frameworks */,
+				C30B00000000000000000021 /* libtinyasr.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -261,6 +296,20 @@
 				A11122233418 /* PreferencesWindowController.m */,
 				A11122233419 /* PinyinSegmenter.h */,
 				A11122233420 /* PinyinSegmenter.m */,
+				C30A00000000000000000001 /* VoiceInputSupport.h */,
+				C30A00000000000000000002 /* VoiceInputSupport.m */,
+				C30A00000000000000000003 /* VoiceModelManager.h */,
+				C30A00000000000000000004 /* VoiceModelManager.m */,
+				C30A00000000000000000005 /* TinyAsrEngine.h */,
+				C30A00000000000000000006 /* TinyAsrEngine.mm */,
+				C30A00000000000000000007 /* VoiceAudioCapture.h */,
+				C30A00000000000000000008 /* VoiceAudioCapture.m */,
+				C30A00000000000000000009 /* VoiceInputPanel.h */,
+				C30A0000000000000000000A /* VoiceInputPanel.m */,
+				C30A0000000000000000000B /* VoiceInputService.h */,
+				C30A0000000000000000000C /* VoiceInputService.m */,
+				C30A0000000000000000000F /* VoiceLanguageCatalog.h */,
+				C30A00000000000000000010 /* VoiceLanguageCatalog.m */,
 			);
 			name = Classes;
 			sourceTree = "<group>";
@@ -328,6 +377,7 @@
 				38A9EAC622CB424F003CCF52 /* Carbon.framework */,
 				0D29160719519CE500C4CE58 /* AppKit.framework */,
 				7A1E00000000000000000016 /* librime.1.dylib */,
+				C30A0000000000000000000D /* libtinyasr.a */,
 				7A1E00000000000000000017 /* rime-data */,
 				1058C7A0FEA54F0111CA2CBB /* Linked Frameworks */,
 				1058C7A2FEA54F0111CA2CBB /* Other Frameworks */,
@@ -351,6 +401,7 @@
 				A11122233412 /* TestPinyinCandidateRows.mm */,
 				A11122233421 /* TestPinyinSegmenter.m */,
 				A11122233422 /* TestInputModeSwitch.mm */,
+				C30A0000000000000000000E /* TestVoiceInput.mm */,
 				A11122233414 /* TestCandidateTheme.m */,
 				3802CD7D22CE034100A7E2F9 /* Info.plist */,
 			);
@@ -615,6 +666,14 @@
 				A11122233314 /* CandidateTheme.m in Sources */,
 				A11122233315 /* TestCandidateTheme.m in Sources */,
 				A11122233320 /* TestInputModeSwitch.mm in Sources */,
+				C30B00000000000000000030 /* TestVoiceInput.mm in Sources */,
+				C30B00000000000000000011 /* VoiceInputSupport.m in Sources */,
+				C30B00000000000000000012 /* VoiceModelManager.m in Sources */,
+				C30B00000000000000000013 /* TinyAsrEngine.mm in Sources */,
+				C30B00000000000000000014 /* VoiceAudioCapture.m in Sources */,
+				C30B00000000000000000015 /* VoiceInputPanel.m in Sources */,
+				C30B00000000000000000016 /* VoiceInputService.m in Sources */,
+				C30B00000000000000000041 /* VoiceLanguageCatalog.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -637,6 +696,13 @@
 				7A1E00000000000000000001 /* RimeEngine.mm in Sources */,
 				7A1E00000000000000000002 /* RimeKeymap.mm in Sources */,
 				A11122233313 /* CandidateTheme.m in Sources */,
+				C30B00000000000000000001 /* VoiceInputSupport.m in Sources */,
+				C30B00000000000000000002 /* VoiceModelManager.m in Sources */,
+				C30B00000000000000000003 /* TinyAsrEngine.mm in Sources */,
+				C30B00000000000000000004 /* VoiceAudioCapture.m in Sources */,
+				C30B00000000000000000005 /* VoiceInputPanel.m in Sources */,
+				C30B00000000000000000006 /* VoiceInputService.m in Sources */,
+				C30B00000000000000000040 /* VoiceLanguageCatalog.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -698,16 +764,25 @@
 					"$(inherited)",
 					"\"${PODS_CONFIGURATION_BUILD_DIR}/MDCDamerauLevenshtein/MDCDamerauLevenshtein.framework/Headers\"",
 					"$(SRCROOT)/librime/dist/include",
+					"$(SRCROOT)/tinyasr/dist/include",
 				);
 				INFOPLIST_FILE = Tests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
+				LIBRARY_SEARCH_PATHS = (
+					"$(SRCROOT)/librime/dist/lib",
+					"$(SRCROOT)/tinyasr/dist/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lrime.1",
+					"-lz",
+					"-framework",
+					"Security",
+					"-framework",
+					"AVFoundation",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = us.erlang.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -746,16 +821,25 @@
 					"$(inherited)",
 					"\"${PODS_CONFIGURATION_BUILD_DIR}/MDCDamerauLevenshtein/MDCDamerauLevenshtein.framework/Headers\"",
 					"$(SRCROOT)/librime/dist/include",
+					"$(SRCROOT)/tinyasr/dist/include",
 				);
 				INFOPLIST_FILE = Tests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
+				LIBRARY_SEARCH_PATHS = (
+					"$(SRCROOT)/librime/dist/lib",
+					"$(SRCROOT)/tinyasr/dist/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lrime.1",
+					"-lz",
+					"-framework",
+					"Security",
+					"-framework",
+					"AVFoundation",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = us.erlang.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -777,11 +861,23 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/librime/dist/include",
+					"$(SRCROOT)/tinyasr/dist/include",
 				);
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "\"$(LOCAL_LIBRARY_DIR)/Input Methods/\"";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
+				LIBRARY_SEARCH_PATHS = (
+					"$(SRCROOT)/librime/dist/lib",
+					"$(SRCROOT)/tinyasr/dist/lib",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+					"-framework",
+					"Security",
+					"-framework",
+					"AVFoundation",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = github.dongyuwei.inputmethod.hallelujahInputMethod;
 				PRODUCT_NAME = hallelujah;
@@ -804,11 +900,23 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/librime/dist/include",
+					"$(SRCROOT)/tinyasr/dist/include",
 				);
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "\"$(LOCAL_LIBRARY_DIR)/Input Methods/\"";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/librime/dist/lib";
+				LIBRARY_SEARCH_PATHS = (
+					"$(SRCROOT)/librime/dist/lib",
+					"$(SRCROOT)/tinyasr/dist/lib",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+					"-framework",
+					"Security",
+					"-framework",
+					"AVFoundation",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 13.5.2;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = github.dongyuwei.inputmethod.hallelujahInputMethod;

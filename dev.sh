@@ -17,6 +17,7 @@ TARGET_APP="${TARGET_DIR}/hallelujah.app"
 APP_BIN="${TARGET_APP}/Contents/MacOS/hallelujah"
 
 sh scripts/get-librime.sh
+sh scripts/get-tinyasr.sh
 
 DERIVED_DATA="${TMPDIR:-/tmp}hallelujah-dev-derived"
 mkdir -p "${DERIVED_DATA}"

@@ -9,6 +9,10 @@ NSString *const HIMPreferenceSkin = @"candidatePanelSkin";
 NSString *const HIMPreferenceEnablePinyinInput = @"enablePinyinInput";
 NSString *const HIMPreferenceEnableLeftShiftSwitch = @"enableLeftShiftInputModeSwitch";
 NSString *const HIMPreferencePinyinRawInputPosition = @"pinyinRawInputCandidatePosition";
+NSString *const HIMPreferenceEnableVoiceInput = @"enableVoiceInput";
+NSString *const HIMPreferenceVoiceLanguage = @"voiceInputLanguage";
+NSString *const HIMPreferenceVoiceDownloadSource = @"voiceDownloadSource";
+NSString *const HIMPreferenceVoiceAutoCandidates = @"voiceAutoCandidates";
 
 void HIMRegisterDefaultPreferences(NSUserDefaults *preferences) {
     [preferences registerDefaults:@{
@@ -18,6 +22,10 @@ void HIMRegisterDefaultPreferences(NSUserDefaults *preferences) {
         HIMPreferenceSkin : @"matrix",
         HIMPreferenceEnablePinyinInput : @NO,
         HIMPreferenceEnableLeftShiftSwitch : @NO,
-        HIMPreferencePinyinRawInputPosition : @2
+        HIMPreferencePinyinRawInputPosition : @2,
+        HIMPreferenceEnableVoiceInput : @NO,
+        HIMPreferenceVoiceLanguage : @"en",
+        HIMPreferenceVoiceDownloadSource : @"auto",
+        HIMPreferenceVoiceAutoCandidates : @"zh-Hans,en"
     }];
 }

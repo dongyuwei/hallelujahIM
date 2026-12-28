@@ -12,6 +12,8 @@
 #import "PreferencesWindowController.h"
 #import "RimeEngine.h"
 #import "RimeKeymap.h"
+#import "VoiceInputService.h"
+#import "VoiceInputSupport.h"
 
 typedef NSInteger KeyCode;
 static const KeyCode KEY_RETURN = 36, KEY_SPACE = 49, KEY_DELETE = 51, KEY_ESC = 53, KEY_ARROW_DOWN = 125, KEY_ARROW_UP = 126,
@@ -34,7 +36,10 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     return NO;
 }
 
-@interface InputController () <CandidatePanelDelegate>
+@interface InputController () <CandidatePanelDelegate> {
+    InputServices *_services;
+    HIMVoiceTriggerState _voiceTriggerState;
+}
 @end
 
 @implementation InputController
@@ -60,11 +65,17 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 }
 
 - (void)configureWithServices:(InputServices *)services {
+    _services = services;
     _preferences = services.preferences;
     _conversionEngine = services.conversionEngine;
     _rimeEngine = services.rimeEngine;
     _candidatePanel = services.candidatePanel;
     _candidates = [NSMutableArray array];
+    HIMVoiceTriggerReset(&_voiceTriggerState);
+}
+
+- (VoiceInputService *)voiceService {
+    return _services.voiceInputService;
 }
 
 - (void)dealloc {
@@ -78,6 +89,28 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
     NSUInteger modifiers = event.modifierFlags;
+
+    BOOL voiceEnabled = [_preferences boolForKey:HIMPreferenceEnableVoiceInput];
+    if (voiceEnabled) {
+        VoiceInputService *voiceService = [self voiceService];
+        if (voiceService.isActive) {
+            _currentClient = sender;
+            if (event.type == NSEventTypeKeyDown && event.keyCode == KEY_ESC) {
+                [voiceService cancel];
+                return YES;
+            }
+            if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, event.keyCode, modifiers, event.timestamp)) {
+                [voiceService stopAndFinish];
+                return YES;
+            }
+        } else if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, event.keyCode, modifiers, event.timestamp)) {
+            [self startVoiceInputWithClient:sender];
+            return YES;
+        }
+    } else {
+        HIMVoiceTriggerReset(&_voiceTriggerState);
+    }
+
     BOOL handled = NO;
     switch (event.type) {
     case NSEventTypeFlagsChanged:
@@ -120,6 +153,9 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 // pinyin -> raw-english -> back. Switching away commits buffered English and
 // flushes unconverted pinyin raw input.
 - (void)cycleInputMode:(id)sender {
+    if ([_preferences boolForKey:HIMPreferenceEnableVoiceInput] && [self voiceService].isActive) {
+        [[self voiceService] stopAndFinish];
+    }
     switch (_inputMode) {
     case InputModeHallelujahEnglish: {
         NSString *bufferedText = [self originalBuffer];
@@ -630,9 +666,34 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 }
 
 - (void)deactivateServer:(id)sender {
+    if ([_preferences boolForKey:HIMPreferenceEnableVoiceInput] && [self voiceService].isActive) {
+        [[self voiceService] stopAndFinish];
+    }
     [_rimeEngine clearComposition:(RimeSessionId)_rimeSession];
     [self clearMarkedTextOnClient:sender];
     [self reset];
+}
+
+- (void)startVoiceInputWithClient:(id)sender {
+    if (!sender) {
+        return;
+    }
+    _currentClient = sender;
+    if (_inputMode == InputModePinyin) {
+        RimeSessionId session = (RimeSessionId)_rimeSession;
+        if (session != 0) {
+            NSString *rawInput = [_rimeEngine rawInput:session];
+            [_rimeEngine clearComposition:session];
+            if (rawInput.length > 0) {
+                [sender insertText:rawInput replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
+                [self forgetMarkedText];
+            }
+        }
+    } else if ([self originalBuffer].length > 0 || [self composedBuffer].length > 0) {
+        [self commitCompositionWithoutSpace:sender];
+    }
+    [self reset];
+    [[self voiceService] startWithClient:sender];
 }
 
 - (NSMenu *)menu {

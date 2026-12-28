@@ -12,7 +12,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION=$(date "+%Y%m%d%H%M%S")
+VERSION="${VERSION:-$(date "+%Y%m%d%H%M%S")}"
 GIT_HASH=$(git -C "${PROJECT_ROOT}" rev-parse --short HEAD)
 if [ -n "$(git -C "${PROJECT_ROOT}" status --porcelain -- src package Info.plist project.pbxproj hallelujah.xcodeproj 2>/dev/null)" ]; then
     GIT_HASH="${GIT_HASH}-dirty"
@@ -66,7 +66,7 @@ sed -e "s/__ON_CONCLUSION__/${ON_CONCLUSION}/g" \
     -e "s/__COMPONENT_PKG__/${COMPONENT_NAME}/g" \
     "${PROJECT_ROOT}/package/Distribution" > "${STAGE_DIR}/Distribution.xml"
 
-OUTPUT_PKG="/tmp/hallelujah-${VERSION}-${GIT_HASH}.pkg"
+OUTPUT_PKG="${OUTPUT_PKG:-/tmp/hallelujah-${VERSION}-${GIT_HASH}.pkg}"
 rm -f "${OUTPUT_PKG}"
 
 productbuild \

@@ -5,6 +5,12 @@
 #import "InputServices.h"
 #import "PinyinCandidateRows.h"
 #import "PreferenceKeys.h"
+#import "TinyAsrEngine.h"
+#import "VoiceInputService.h"
+#import "VoiceInputSupport.h"
+#import "VoiceLanguageCatalog.h"
+#import "VoiceModelManager.h"
+#include <math.h>
 
 static PreferencesWindowController *sharedWindow = nil;
 
@@ -22,6 +28,21 @@ static const CGFloat kMaxTableHeight = 160;
     NSButton *_removeButton;
     NSLayoutConstraint *_tableHeightConstraint;
     InputServices *_services;
+    NSButton *_enableVoiceCheckbox;
+    NSPopUpButton *_voiceLanguagePopup;
+    NSPopUpButton *_voiceSourcePopup;
+    NSTextField *_voiceModelStatusLabel;
+    NSProgressIndicator *_voiceDownloadProgress;
+    NSButton *_voiceDownloadButton;
+    NSButton *_voiceCancelDownloadButton;
+    BOOL _voiceDownloadInProgress;
+    NSUInteger _voiceDownloadSeq;
+    dispatch_block_t _voiceAutoDownloadDebounce;
+    NSPopUpButton *_autoCandidate1Popup;
+    NSPopUpButton *_autoCandidate2Popup;
+    NSTextField *_autoCandidateHintLabel;
+    NSStackView *_autoCandidate1Row;
+    NSStackView *_autoCandidate2Row;
 }
 
 - (void)setServices:(InputServices *)services {
@@ -38,6 +59,7 @@ static const CGFloat kMaxTableHeight = 160;
     } else {
         [sharedWindow setServices:services];
     }
+    [sharedWindow reloadVoiceControls];
     NSWindow *window = sharedWindow.window;
     // Clicking the IM menu leaves the host app active, and this background
     // (LSUIElement) app can lose the activation race — the window would stay
@@ -70,7 +92,7 @@ static const CGFloat kMaxTableHeight = 160;
     self = [super initWithWindow:nil];
     if (self) {
         _services = services;
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 490)
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 745)
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
@@ -81,6 +103,7 @@ static const CGFloat kMaxTableHeight = 160;
         [window center];
         self.window = window;
         [self reloadSubstitutions];
+        [self reloadVoiceControls];
     }
     return self;
 }
@@ -147,15 +170,116 @@ static const CGFloat kMaxTableHeight = 160;
     NSView *skinRow = [self formRowWithControl:skin label:@"Skin"];
     NSView *positionRow = [self formRowWithControl:pinyinPosition label:@"Pinyin raw input candidate position"];
 
+    _enableVoiceCheckbox = [NSButton checkboxWithTitle:@"Enable voice input (tap Right Option to start/stop)"
+                                                target:self
+                                                action:@selector(toggleVoiceEnabledPref:)];
+    _voiceLanguagePopup = [[NSPopUpButton alloc] init];
+    [_voiceLanguagePopup addItemWithTitle:@"Auto-detect language"];
+    _voiceLanguagePopup.lastItem.representedObject = HIMVoiceAutoLanguage;
+    [_voiceLanguagePopup.menu addItem:[NSMenuItem separatorItem]];
+    for (NSDictionary *entry in [VoiceLanguageCatalog allLanguages]) {
+        [_voiceLanguagePopup addItemWithTitle:entry[@"name"]];
+        _voiceLanguagePopup.lastItem.representedObject = entry[@"code"];
+    }
+    _voiceLanguagePopup.target = self;
+    _voiceLanguagePopup.action = @selector(chooseVoiceLanguage:);
+
+    _voiceSourcePopup = [[NSPopUpButton alloc] init];
+    for (NSDictionary *entry in @[
+             @{@"title" : @"Auto (fastest mirror)", @"code" : HIMVoiceDownloadSourceAuto},
+             @{@"title" : @"HF mirror (hf-mirror.com) first", @"code" : HIMVoiceDownloadSourceMirror},
+             @{@"title" : @"GitHub first", @"code" : HIMVoiceDownloadSourceGitHub}
+         ]) {
+        [_voiceSourcePopup addItemWithTitle:entry[@"title"]];
+        _voiceSourcePopup.lastItem.representedObject = entry[@"code"];
+    }
+    _voiceSourcePopup.target = self;
+    _voiceSourcePopup.action = @selector(chooseVoiceSource:);
+
+    NSView *voiceLanguageRow = [self formRowWithControl:_voiceLanguagePopup label:@"Voice language"];
+    _voiceModelStatusLabel = [NSTextField wrappingLabelWithString:@""];
+    _voiceModelStatusLabel.font = [NSFont systemFontOfSize:11];
+    _voiceModelStatusLabel.textColor = NSColor.secondaryLabelColor;
+
+    _voiceDownloadProgress = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 300, 6)];
+    _voiceDownloadProgress.style = NSProgressIndicatorStyleBar;
+    _voiceDownloadProgress.minValue = 0;
+    _voiceDownloadProgress.maxValue = 1;
+    _voiceDownloadProgress.indeterminate = NO;
+    _voiceDownloadProgress.hidden = YES;
+
+    _voiceDownloadButton = [NSButton buttonWithTitle:@"Download Model" target:self action:@selector(downloadSelectedVoiceModel:)];
+    _voiceCancelDownloadButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelVoiceModelDownload:)];
+    _voiceCancelDownloadButton.enabled = NO;
+    NSStackView *voiceButtonsRow = [NSStackView stackViewWithViews:@[ _voiceDownloadButton, _voiceCancelDownloadButton ]];
+    voiceButtonsRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    voiceButtonsRow.spacing = 8;
+
+    NSView *voiceSourceRow = [self formRowWithControl:_voiceSourcePopup label:@"Model download source"];
+
+    _autoCandidate1Popup = [[NSPopUpButton alloc] init];
+    _autoCandidate2Popup = [[NSPopUpButton alloc] init];
+    [_autoCandidate2Popup addItemWithTitle:@"None (detect only 1 language)"];
+    _autoCandidate2Popup.lastItem.representedObject = @"none";
+    [_autoCandidate2Popup.menu addItem:[NSMenuItem separatorItem]];
+    for (NSDictionary *entry in [VoiceLanguageCatalog allLanguages]) {
+        [_autoCandidate1Popup addItemWithTitle:entry[@"name"]];
+        _autoCandidate1Popup.lastItem.representedObject = entry[@"code"];
+        [_autoCandidate2Popup addItemWithTitle:entry[@"name"]];
+        _autoCandidate2Popup.lastItem.representedObject = entry[@"code"];
+    }
+    _autoCandidate1Popup.target = self;
+    _autoCandidate1Popup.action = @selector(chooseAutoCandidate1:);
+    _autoCandidate2Popup.target = self;
+    _autoCandidate2Popup.action = @selector(chooseAutoCandidate2:);
+
+    _autoCandidateHintLabel =
+        [NSTextField wrappingLabelWithString:@"Auto-detect checks only the selected 1 or 2 languages (models download only for those)."];
+    _autoCandidateHintLabel.font = [NSFont systemFontOfSize:11];
+    _autoCandidateHintLabel.textColor = NSColor.secondaryLabelColor;
+    _autoCandidate1Row = (NSStackView *)[self formRowWithControl:_autoCandidate1Popup label:@"Auto-detect language 1"];
+    _autoCandidate2Row = (NSStackView *)[self formRowWithControl:_autoCandidate2Popup label:@"Auto-detect language 2"];
+
+    NSTextField *voiceHeader = [self sectionHeader:@"Voice Input"];
+
     NSStackView *stack = [NSStackView stackViewWithViews:@[
-        prefsHeader, showTranslation, commitWithSpace, columnsRow, skinRow, enablePinyin, leftShiftSwitch, positionRow, subsHeader, hint,
-        scroll, fieldRow, _removeButton
+        prefsHeader,
+        showTranslation,
+        commitWithSpace,
+        columnsRow,
+        skinRow,
+        enablePinyin,
+        leftShiftSwitch,
+        positionRow,
+        voiceHeader,
+        _enableVoiceCheckbox,
+        voiceLanguageRow,
+        _voiceModelStatusLabel,
+        _voiceDownloadProgress,
+        voiceButtonsRow,
+        voiceSourceRow,
+        _autoCandidateHintLabel,
+        _autoCandidate1Row,
+        _autoCandidate2Row,
+        subsHeader,
+        hint,
+        scroll,
+        fieldRow,
+        _removeButton
     ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
     [stack setCustomSpacing:4 afterView:prefsHeader];
     [stack setCustomSpacing:24 afterView:positionRow];
+    [stack setCustomSpacing:4 afterView:voiceHeader];
+    [stack setCustomSpacing:8 afterView:voiceSourceRow];
+    [stack setCustomSpacing:4 afterView:_autoCandidateHintLabel];
+    [stack setCustomSpacing:4 afterView:_autoCandidate1Row];
+    [stack setCustomSpacing:20 afterView:_autoCandidate2Row];
+    [stack setCustomSpacing:4 afterView:_voiceModelStatusLabel];
+    [stack setCustomSpacing:6 afterView:_voiceDownloadProgress];
+    [stack setCustomSpacing:6 afterView:voiceButtonsRow];
     [stack setCustomSpacing:4 afterView:subsHeader];
     [stack setCustomSpacing:10 afterView:hint];
     stack.edgeInsets = NSEdgeInsetsMake(16, 16, 16, 16);
@@ -171,6 +295,9 @@ static const CGFloat kMaxTableHeight = 160;
         // Stack width includes its edgeInsets; subtract them so these views stay
         // inside the inset instead of outdenting to the window edge.
         [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-32],
+        [_autoCandidateHintLabel.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-32],
+        [_voiceDownloadProgress.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-32],
+        [_voiceDownloadProgress.heightAnchor constraintEqualToConstant:6],
         [scroll.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-32],
     ]];
     return content;
@@ -285,6 +412,245 @@ static const CGFloat kMaxTableHeight = 160;
     }
 }
 
+- (VoiceModelManager *)voiceModelManager {
+    return _services.voiceInputService.modelManager;
+}
+
+- (void)reloadVoiceControls {
+    NSUserDefaults *prefs = _services.preferences;
+    _enableVoiceCheckbox.state = [prefs boolForKey:HIMPreferenceEnableVoiceInput] ? NSControlStateValueOn : NSControlStateValueOff;
+    NSString *lang = HIMCanonicalVoiceLanguage([prefs stringForKey:HIMPreferenceVoiceLanguage]);
+    for (NSMenuItem *item in _voiceLanguagePopup.itemArray) {
+        if ([item.representedObject isEqual:lang]) {
+            [_voiceLanguagePopup selectItem:item];
+            break;
+        }
+    }
+    NSString *source = [prefs stringForKey:HIMPreferenceVoiceDownloadSource] ?: HIMVoiceDownloadSourceAuto;
+    for (NSMenuItem *item in _voiceSourcePopup.itemArray) {
+        if ([item.representedObject isEqual:source]) {
+            [_voiceSourcePopup selectItem:item];
+            break;
+        }
+    }
+    _voiceLanguagePopup.enabled = !_services.voiceInputService.isActive;
+
+    BOOL isAutoDetect = [lang isEqualToString:HIMVoiceAutoLanguage];
+    NSArray<NSString *> *autoCodes =
+        [VoiceLanguageCatalog sanitizedAutoCandidateCodesFromCSV:[prefs stringForKey:HIMPreferenceVoiceAutoCandidates]];
+    [self selectCode:autoCodes.firstObject inPopup:_autoCandidate1Popup fallbackToFirst:YES];
+    [self selectCode:(autoCodes.count > 1 ? autoCodes[1] : @"none") inPopup:_autoCandidate2Popup fallbackToFirst:NO];
+    _autoCandidateHintLabel.hidden = !isAutoDetect;
+    _autoCandidate1Row.hidden = !isAutoDetect;
+    _autoCandidate2Row.hidden = !isAutoDetect;
+    if (self.window) {
+        CGFloat targetH = isAutoDetect ? 915.0 : 745.0;
+        NSSize contentSize = self.window.contentView.frame.size;
+        if (fabs(contentSize.height - targetH) > 1.0) {
+            [self.window setContentSize:NSMakeSize(560, targetH)];
+        }
+    }
+
+    if (!_voiceDownloadInProgress) {
+        NSString *selectedLang = _voiceLanguagePopup.selectedItem.representedObject ?: HIMVoiceLanguageEnglish;
+        NSString *statusText = [[self voiceModelManager] localStatusDescriptionForLanguage:selectedLang];
+        _voiceModelStatusLabel.stringValue =
+            [NSString stringWithFormat:@"%@: %@", [VoiceLanguageCatalog displayNameForLanguageCode:selectedLang], statusText];
+    }
+    [self updateVoiceDownloadButtons];
+}
+
+- (void)updateVoiceDownloadButtons {
+    NSString *selectedLang = _voiceLanguagePopup.selectedItem.representedObject ?: HIMVoiceLanguageEnglish;
+    BOOL ready = [[self voiceModelManager] hasModelsForLanguage:selectedLang];
+    _voiceDownloadButton.enabled = !_voiceDownloadInProgress && !ready && !_services.voiceInputService.isActive;
+    _voiceCancelDownloadButton.enabled = _voiceDownloadInProgress;
+    _voiceDownloadProgress.hidden = !_voiceDownloadInProgress;
+}
+
+- (void)selectCode:(NSString *)code inPopup:(NSPopUpButton *)popup fallbackToFirst:(BOOL)fallback {
+    for (NSMenuItem *item in popup.itemArray) {
+        if ([item.representedObject isKindOfClass:[NSString class]] && [item.representedObject isEqual:code]) {
+            [popup selectItem:item];
+            return;
+        }
+    }
+    if (fallback && popup.itemArray.count > 0) {
+        [popup selectItem:popup.itemArray.firstObject];
+    }
+}
+
+- (void)saveAutoCandidate1:(NSString *)c1 second:(NSString *)c2 {
+    NSString *csv = c2.length ? [NSString stringWithFormat:@"%@,%@", c1, c2] : c1;
+    [_services.preferences setObject:csv forKey:HIMPreferenceVoiceAutoCandidates];
+    [self reloadVoiceControls];
+}
+
+- (void)chooseAutoCandidate1:(NSPopUpButton *)sender {
+    NSString *c1 = sender.selectedItem.representedObject;
+    if (![c1 isKindOfClass:[NSString class]] || !c1.length) {
+        return;
+    }
+    NSArray<NSString *> *cur =
+        [VoiceLanguageCatalog sanitizedAutoCandidateCodesFromCSV:[_services.preferences stringForKey:HIMPreferenceVoiceAutoCandidates]];
+    NSString *c2 = cur.count > 1 ? cur[1] : nil;
+    if (c2 && [c2 isEqualToString:c1]) {
+        c2 = cur.firstObject;
+    }
+    [self saveAutoCandidate1:c1 second:c2];
+}
+
+- (void)chooseAutoCandidate2:(NSPopUpButton *)sender {
+    NSString *raw = sender.selectedItem.representedObject;
+    NSString *c2 = [raw isKindOfClass:[NSString class]] && ![raw isEqualToString:@"none"] ? raw : nil;
+    NSArray<NSString *> *cur =
+        [VoiceLanguageCatalog sanitizedAutoCandidateCodesFromCSV:[_services.preferences stringForKey:HIMPreferenceVoiceAutoCandidates]];
+    NSString *c1 = cur.firstObject;
+    if (c2 && [c2 isEqualToString:c1]) {
+        c1 = cur.count > 1 ? cur[1] : ([c2 isEqualToString:@"en"] ? @"zh-Hans" : @"en");
+    }
+    [self saveAutoCandidate1:c1 second:c2];
+}
+
+- (void)toggleVoiceEnabledPref:(NSButton *)sender {
+    BOOL enabled = sender.state == NSControlStateValueOn;
+    [_services.preferences setBool:enabled forKey:HIMPreferenceEnableVoiceInput];
+    if (!enabled) {
+        if (_services.voiceInputService.isActive) {
+            [_services.voiceInputService cancel];
+        }
+        [self cancelPendingAutoDownloadAndActiveDownload];
+    } else {
+        [self scheduleAutoDownloadForCurrentLanguage];
+    }
+    [self reloadVoiceControls];
+}
+
+- (void)chooseVoiceLanguage:(NSPopUpButton *)sender {
+    NSString *code = sender.selectedItem.representedObject;
+    if (code.length) {
+        [_services.preferences setObject:HIMCanonicalVoiceLanguage(code) forKey:HIMPreferenceVoiceLanguage];
+        // Switching to another language cancels any in-flight download so we never track stale progress.
+        [self cancelPendingAutoDownloadAndActiveDownload];
+        [self reloadVoiceControls];
+        [self scheduleAutoDownloadForCurrentLanguage];
+    }
+}
+
+- (void)chooseVoiceSource:(NSPopUpButton *)sender {
+    NSString *code = sender.selectedItem.representedObject;
+    if (code.length) {
+        [_services.preferences setObject:code forKey:HIMPreferenceVoiceDownloadSource];
+        if (_voiceDownloadInProgress) {
+            NSString *lang = _voiceLanguagePopup.selectedItem.representedObject ?: HIMVoiceLanguageEnglish;
+            [self startVoiceModelDownloadForLanguage:lang];
+        }
+    }
+}
+
+- (void)cancelPendingAutoDownloadAndActiveDownload {
+    if (_voiceAutoDownloadDebounce) {
+        dispatch_block_cancel(_voiceAutoDownloadDebounce);
+        _voiceAutoDownloadDebounce = nil;
+    }
+    _voiceDownloadSeq++;
+    if (_voiceDownloadInProgress) {
+        _voiceDownloadInProgress = NO;
+        [[self voiceModelManager] cancelDownload];
+    }
+}
+
+- (void)scheduleAutoDownloadForCurrentLanguage {
+    if (_voiceAutoDownloadDebounce) {
+        dispatch_block_cancel(_voiceAutoDownloadDebounce);
+        _voiceAutoDownloadDebounce = nil;
+    }
+    // Only auto-prefetch when voice input is enabled; never surprise-download models while merely browsing settings.
+    if (![_services.preferences boolForKey:HIMPreferenceEnableVoiceInput]) {
+        return;
+    }
+    NSString *lang = [_voiceLanguagePopup.selectedItem.representedObject isKindOfClass:[NSString class]]
+                         ? _voiceLanguagePopup.selectedItem.representedObject
+                         : HIMVoiceLanguageEnglish;
+    if ([[self voiceModelManager] hasModelsForLanguage:lang]) {
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_block_t work = dispatch_block_create(DISPATCH_BLOCK_INHERIT_QOS_CLASS, ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            return;
+        }
+        self->_voiceAutoDownloadDebounce = nil;
+        if (![self->_services.preferences boolForKey:HIMPreferenceEnableVoiceInput]) {
+            return;
+        }
+        NSString *nowLang = self->_voiceLanguagePopup.selectedItem.representedObject;
+        if ([nowLang isEqualToString:lang] && ![[self voiceModelManager] hasModelsForLanguage:lang]) {
+            [self startVoiceModelDownloadForLanguage:lang];
+        }
+    });
+    _voiceAutoDownloadDebounce = work;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), work);
+}
+
+- (void)downloadSelectedVoiceModel:(id)sender {
+    (void)sender;
+    NSString *lang = _voiceLanguagePopup.selectedItem.representedObject ?: HIMVoiceLanguageEnglish;
+    [self startVoiceModelDownloadForLanguage:lang];
+}
+
+- (void)cancelVoiceModelDownload:(id)sender {
+    (void)sender;
+    [self cancelPendingAutoDownloadAndActiveDownload];
+    [self reloadVoiceControls];
+}
+
+- (void)startVoiceModelDownloadForLanguage:(NSString *)language {
+    if (!language.length) {
+        return;
+    }
+    if (_voiceAutoDownloadDebounce) {
+        dispatch_block_cancel(_voiceAutoDownloadDebounce);
+        _voiceAutoDownloadDebounce = nil;
+    }
+    VoiceModelManager *mm = [self voiceModelManager];
+    _voiceDownloadSeq++;
+    NSUInteger seq = _voiceDownloadSeq;
+    if (_voiceDownloadInProgress) {
+        [mm cancelDownload];
+    }
+    _voiceDownloadInProgress = YES;
+    _voiceDownloadProgress.doubleValue = 0;
+    _voiceModelStatusLabel.stringValue = @"Starting download…";
+    [self updateVoiceDownloadButtons];
+
+    __weak typeof(self) weakSelf = self;
+    [mm ensureModelsForLanguage:language
+        sourcePreference:[_services.preferences stringForKey:HIMPreferenceVoiceDownloadSource]
+        progress:^(double fraction, NSString *status) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || seq != self->_voiceDownloadSeq || !self->_voiceDownloadInProgress) {
+                return;
+            }
+            self->_voiceDownloadProgress.doubleValue = MAX(0.0, MIN(1.0, fraction));
+            self->_voiceModelStatusLabel.stringValue = status;
+        }
+        completion:^(BOOL success, NSError *error) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || seq != self->_voiceDownloadSeq) {
+                return;
+            }
+            self->_voiceDownloadInProgress = NO;
+            [self reloadVoiceControls];
+            if (!success && (![error.domain isEqualToString:NSCocoaErrorDomain] || error.code != NSUserCancelledError)) {
+                self->_voiceModelStatusLabel.stringValue =
+                    [NSString stringWithFormat:@"Download failed (%@). Click Download Model to retry or switch source.",
+                                               error.localizedDescription ?: @"network error"];
+            }
+        }];
+}
+
 - (void)toggleLeftShiftSwitch:(NSButton *)sender {
     [_services.preferences setBool:sender.state == NSControlStateValueOn forKey:HIMPreferenceEnableLeftShiftSwitch];
 }
@@ -379,6 +745,13 @@ static const CGFloat kMaxTableHeight = 160;
                                      green:((hex >> 8) & 0xFF) / 255.0
                                       blue:(hex & 0xFF) / 255.0
                                      alpha:1];
+}
+
+- (void)dealloc {
+    if (_voiceAutoDownloadDebounce) {
+        dispatch_block_cancel(_voiceAutoDownloadDebounce);
+    }
+    _voiceDownloadSeq++;
 }
 
 @end
