@@ -1,6 +1,7 @@
 
 #import "ConversionEngine.h"
 #import "FMDB.h"
+#import <AppKit/NSSpellChecker.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <XCTest/XCTest.h>
 
@@ -209,17 +210,31 @@
     XCTAssertTrue([[suggestions5 componentsJoinedByString:@";"] isEqualToString:@"Awesome;awesome;assume"]);
 }
 
+- (void)assertCeshiCandidatesForInput:(NSString *)input {
+    // macOS spelling guesses vary by release; the Phonex and CC-CEDICT rows are bundled.
+    NSArray *guesses = [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, input.length)
+                                                                       inString:@"ceshi"
+                                                                       language:@"en"
+                                                         inSpellDocumentWithTag:0]
+                           ?: @[];
+    NSMutableOrderedSet *expected = [NSMutableOrderedSet orderedSetWithObject:input];
+    [expected addObjectsFromArray:[guesses subarrayWithRange:NSMakeRange(0, MIN(4, guesses.count))]];
+    [expected addObjectsFromArray:@[ @"cash", @"case", @"cases", @"cisco" ]];
+    [expected addObjectsFromArray:@[
+        @"测试", @"to test (machinery etc)", @"to test (students)", @"test", @"quiz", @"exam", @"beta (software)", @"侧室", @"sideroom",
+        @"concubine", @"策士", @"strategist", @"counsellor on military strategy", @"策试",
+        @"imperial exam involving writing essay on policy 策論|策论"
+    ]];
+    XCTAssertEqualObjects([self.engine getCandidates:input], expected.array);
+}
+
 - (void)testGetCandidates {
     NSArray *candidates = [self.engine getCandidates:@"tes"];
     XCTAssertTrue(candidates.count == 50);
     NSArray *words5 = [candidates subarrayWithRange:NSMakeRange(0, 5)];
     XCTAssertTrue([[words5 componentsJoinedByString:@";"] isEqualToString:@"tes;test;testing;tests;tested"]);
 
-    NSArray *candidates2 = [self.engine getCandidates:@"ceshi"];
-    XCTAssertTrue(candidates2.count == 21);
-    NSArray *words10 = [candidates2 subarrayWithRange:NSMakeRange(0, 10)];
-    XCTAssertTrue([[words10 componentsJoinedByString:@","]
-        isEqualToString:@"ceshi,cash,cushy,case,cases,cisco,测试,to test (machinery etc),to test (students),test"]);
+    [self assertCeshiCandidatesForInput:@"ceshi"];
 
     NSArray *candidates3 = [self.engine getCandidates:@"awsome"];
     XCTAssertTrue(candidates3.count == 4);
@@ -233,11 +248,7 @@
     NSArray *words5 = [candidates subarrayWithRange:NSMakeRange(0, 5)];
     XCTAssertTrue([[words5 componentsJoinedByString:@";"] isEqualToString:@"Tes;Test;Testing;Tests;Tested"]);
 
-    NSArray *candidates2 = [self.engine getCandidates:@"Ceshi"];
-    XCTAssertTrue(candidates2.count == 21);
-    NSArray *words10 = [candidates2 subarrayWithRange:NSMakeRange(0, 10)];
-    XCTAssertTrue([[words10 componentsJoinedByString:@","]
-        isEqualToString:@"Ceshi,cash,cushy,case,cases,cisco,测试,to test (machinery etc),to test (students),test"]);
+    [self assertCeshiCandidatesForInput:@"Ceshi"];
 
     NSArray *candidates3 = [self.engine getCandidates:@"Awsome"];
     XCTAssertTrue(candidates3.count == 4);
@@ -259,6 +270,25 @@
             @"xhs;新华社;Xinhua News Agency;西红柿;tomato;CL:隻|只;循环赛;round-robin tournament;新化市;Xinhua city in Hunan;新会市;Xinhui "
             @"city in Guangdong;消火栓;fire hydrant;猩红色;scarlet (color);兴化市;Xinghua county level city in Taizhou 泰州;蟹黄水;crab "
             @"roe;crab spawn;(used for crab meat in general);血红素;hemoglobin;须后水;aftershave"]);
+}
+
+- (void)testPinyinCandidatesForUmlautU {
+    for (NSString *input in @[ @"nvedai", @"nuedai", @"nyuedai", @"nüedai" ]) {
+        NSArray *candidates = [self.engine getCandidates:input];
+        XCTAssertEqualObjects(candidates.firstObject, input);
+        XCTAssertTrue([candidates containsObject:@"虐待"], @"%@", candidates);
+        XCTAssertTrue([candidates containsObject:@"to abuse"], @"%@", candidates);
+    }
+    XCTAssertTrue([[self.engine getCandidates:@"zhanlue"] containsObject:@"strategy"]);
+    XCTAssertTrue([[self.engine getCandidates:@"lvelve"] containsObject:@"略略"]);
+    XCTAssertTrue([[self.engine getCandidates:@"lvse"] containsObject:@"green"]);
+}
+
+- (void)testPinyinCandidatesPreserveExactSpellings {
+    XCTAssertTrue([[self.engine getCandidates:@"sanyue"] containsObject:@"March"]);
+    NSArray *candidates = [self.engine getCandidates:@"luse"];
+    XCTAssertTrue([candidates containsObject:@"卢瑟"]);
+    XCTAssertFalse([candidates containsObject:@"绿色"]);
 }
 
 - (void)testGetPhonexEncodedWordsLoadsJSON {
