@@ -144,6 +144,23 @@ static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags)
     XCTAssertFalse(self.panel.isVisible);
 }
 
+- (void)testSmartEnglishOffersTranslationsForASCIIUmlautSpellings {
+    for (NSString *input in @[ @"nvedai", @"nuedai", @"nyuedai", @"dianyuelv" ]) {
+        [self typeString:input];
+        XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, input);
+        NSArray *candidates = [self.controller valueForKey:@"_candidates"];
+        XCTAssertEqualObjects(candidates.firstObject, input);
+        if ([input isEqualToString:@"dianyuelv"]) {
+            XCTAssertTrue([candidates containsObject:@"点阅率"], @"%@", candidates);
+            XCTAssertTrue([candidates containsObject:@"click-through rate (for websites or online advertisements)"], @"%@", candidates);
+        } else {
+            XCTAssertTrue([candidates containsObject:@"虐待"], @"%@", candidates);
+            XCTAssertTrue([candidates containsObject:@"to abuse"], @"%@", candidates);
+        }
+        XCTAssertTrue([self.controller handleEvent:KeyDown(53, @"\x1b") client:self.client]);
+    }
+}
+
 - (void)testDigitSelectionCommitsSelectedCandidateOnlyOnce {
     [self typeString:@"tes"];
     NSArray *candidates = [self.controller valueForKey:@"_candidates"];
