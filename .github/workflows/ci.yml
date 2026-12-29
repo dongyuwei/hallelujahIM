@@ -7,12 +7,18 @@ on:
       - 'LICENSE'
       - 'snapshots/**'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,35 +48,8 @@ jobs:
         if: github.ref != 'refs/heads/master'
         run: bash build.sh
 
-  release:
-    if: github.ref == 'refs/heads/master'
-    needs: build
-    runs-on: macos-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      - name: Set up Rust Apple targets
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Cache tinyasr static library and model cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            tinyasr/dist
-            tinyasr/model-cache
-            tinyasr/models-unpacked
-          key: tinyasr-${{ hashFiles('scripts/get-tinyasr.sh') }}
-
       - name: Build base app and four voice-model variants
+        if: github.ref == 'refs/heads/master'
         env:
           VARIANT_OUT_DIR: /tmp/hallelujah-variants
         run: |
@@ -78,6 +57,7 @@ jobs:
           PKG_POSTINSTALL_ACTION=logout bash scripts/build-asr-variants.sh
 
       - name: Create GitHub release
+        if: github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VARIANT_OUT_DIR: /tmp/hallelujah-variants
