@@ -2,6 +2,7 @@
 
 #import "FMDB.h"
 #import "PinyinSegmenter.h"
+#import "SentenceCapitalization.h"
 #import <AppKit/NSSpellChecker.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <MDCDamerauLevenshtein/MDCDamerauLevenshtein.h>
@@ -482,38 +483,49 @@ static NSDictionary *deserializeJSON(NSString *path) {
 }
 
 - (NSArray *)getCandidates:(NSString *)originalInput {
+    return [self getCandidates:originalInput capitalizeInitial:NO];
+}
+
+- (NSArray<NSString *> *)getCandidates:(NSString *)originalInput capitalizeInitial:(BOOL)capitalizeInitial {
+    if (!originalInput.length)
+        return @[];
+
     NSString *buffer = originalInput.lowercaseString;
-    NSMutableArray *result = [[NSMutableArray alloc] init];
+    NSArray<NSString *> *words = [self wordsStartsWith:buffer];
+    if (!words.count)
+        words = [self getSuggestionOfSpellChecker:buffer];
 
-    if (buffer.length > 0) {
-        NSString *substitution = self.substitutions[buffer];
-        if (substitution) {
-            [result addObject:substitution];
+    // Only infer case for lowercase English input. Keep the original keystrokes intact for edits.
+    BOOL capitalize = capitalizeInitial && [originalInput isEqualToString:buffer];
+    NSString *typed = capitalize ? HIMUppercaseInitial(buffer) : [originalInput copy];
+    NSMutableArray<NSString *> *result = [NSMutableArray arrayWithObject:typed];
+    NSString *substitution = self.substitutions[buffer];
+    NSArray *pinyin = [self pinyinWordsForInput:buffer];
+    if (capitalize) {
+        for (NSString *word in words) {
+            NSString *lower = word.lowercaseString;
+            if ([lower isEqualToString:buffer]) {
+                // Prefer an exact mixed-case spelling supplied by the dictionary or spell checker.
+                if (![word isEqualToString:lower])
+                    result[0] = word;
+                continue;
+            }
+            [result addObject:[word isEqualToString:lower] ? HIMUppercaseInitial(word) : word];
         }
-        NSMutableArray *filtered = [self wordsStartsWith:buffer];
-        if (filtered.count > 0) {
-            [result addObjectsFromArray:filtered];
-        } else {
-            [result addObjectsFromArray:[self getSuggestionOfSpellChecker:buffer]];
-        }
-        [result addObjectsFromArray:[self pinyinWordsForInput:buffer]];
-
-        [result removeObject:buffer];
-        [result insertObject:buffer atIndex:0];
-        if (result.count > kMaxCandidates) {
-            result = [self subarray:result limit:kMaxCandidates].mutableCopy;
-        }
+        [result addObjectsFromArray:pinyin];
+    } else {
+        NSMutableArray *matches = [words mutableCopy];
+        [matches addObjectsFromArray:pinyin];
+        if (!capitalizeInitial && substitution)
+            [matches insertObject:substitution atIndex:0];
+        [matches removeObject:buffer];
+        [result addObjectsFromArray:[self cloneTypedCase:originalInput ontoWords:matches]];
     }
-
-    NSMutableArray *casedResult = [[NSMutableArray alloc] init];
-    for (NSString *word in result) {
-        if (buffer.length > 0 && [word hasPrefix:buffer]) {
-            [casedResult addObject:[originalInput stringByAppendingString:[word substringFromIndex:buffer.length]]];
-        } else {
-            [casedResult addObject:word];
-        }
-    }
-    return [[NSOrderedSet orderedSetWithArray:casedResult] array];
+    // Keep expansions out of both automatic and typed prefix casing at a sentence start.
+    if (capitalizeInitial && substitution)
+        [result insertObject:substitution atIndex:1];
+    NSArray *candidates = [self subarray:result limit:kMaxCandidates];
+    return [[NSOrderedSet orderedSetWithArray:candidates] array];
 }
 
 @end

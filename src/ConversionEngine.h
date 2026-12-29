@@ -43,6 +43,7 @@ FOUNDATION_EXPORT NSString *HIMSupportDirectory(void);
 // phonex suggestions (or the raw spell-checker list when phonex has no match).
 - (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer;
 - (NSArray *)getCandidates:(NSString *)originalInput;
+- (NSArray<NSString *> *)getCandidates:(NSString *)originalInput capitalizeInitial:(BOOL)capitalizeInitial;
 - (NSDictionary *)getPhonexEncodedWords;
 
 - (NSDictionary *)allSubstitutions;

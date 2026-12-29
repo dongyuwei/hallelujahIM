@@ -475,11 +475,8 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
         if (!hasBufferedText) {
             _capitalizeComposition = [_preferences boolForKey:HIMPreferenceAutoCapitalizeSentences] && HIMShouldCapitalizeClient(sender);
-            if (_capitalizeComposition) {
-                characters = HIMUppercaseInitial(characters);
-            }
         }
-        [self originalBufferAppend:characters];
+        [[self originalBuffer] appendString:characters];
         [self refreshEnglishCandidates];
         _panelHighlight = 0;
         [_candidatePanel updateCandidates:_candidates annotation:[self annotationForHighlightedCandidate] atClient:_currentClient];
@@ -617,16 +614,11 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 
 - (void)showPreeditString:(NSString *)input {
     NSRange selectionRange = NSMakeRange(input.length, 0);
-    NSString *originalBuff = [self originalBuffer];
-    NSString *display = input;
-    if ([input.lowercaseString hasPrefix:originalBuff.lowercaseString]) {
-        display = [NSString stringWithFormat:@"%@%@", originalBuff, [input substringFromIndex:originalBuff.length]];
-    }
-    if ([self.markedText isCurrentForString:display selectionRange:selectionRange client:_currentClient]) {
+    if ([self.markedText isCurrentForString:input selectionRange:selectionRange client:_currentClient]) {
         return;
     }
     NSDictionary *attrs = [self markForStyle:kTSMHiliteSelectedRawText atRange:NSMakeRange(0, input.length)];
-    NSAttributedString *attrString = [[NSAttributedString alloc] initWithString:display attributes:attrs];
+    NSAttributedString *attrString = [[NSAttributedString alloc] initWithString:input attributes:attrs];
     [self setMarkedTextIfChanged:attrString selectionRange:selectionRange replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
 }
 
@@ -662,25 +654,12 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     [[self markedText] forget];
 }
 
-- (void)originalBufferAppend:(NSString *)input {
-    [[self originalBuffer] appendString:input];
-    [self showPreeditString:[self originalBuffer]];
-}
-
 - (void)appendToComposedBuffer:(NSString *)input {
     [[self composedBuffer] appendString:input];
 }
 
 - (void)refreshEnglishCandidates {
-    NSArray<NSString *> *candidates = [_conversionEngine getCandidates:[self originalBuffer]];
-    if (_capitalizeComposition) {
-        NSMutableArray<NSString *> *capitalized = [NSMutableArray arrayWithCapacity:candidates.count];
-        for (NSString *candidate in candidates) {
-            [capitalized addObject:HIMUppercaseInitial(candidate)];
-        }
-        candidates = [[NSOrderedSet orderedSetWithArray:capitalized] array];
-    }
-    _candidates = [NSMutableArray arrayWithArray:candidates];
+    _candidates = [[_conversionEngine getCandidates:[self originalBuffer] capitalizeInitial:_capitalizeComposition] mutableCopy];
 }
 
 - (void)candidatePanel:(CandidatePanel *)panel clickedIndex:(NSInteger)index {

@@ -15,6 +15,10 @@
 @property(nonatomic, copy) NSString *context;
 @property(nonatomic) NSRange selection;
 @property(nonatomic) BOOL denyContext;
+@property(nonatomic) BOOL throwOnContext;
+@property(nonatomic, copy) NSString *returnedContext;
+@property(nonatomic) NSRange requestedRange;
+@property(nonatomic) NSUInteger selectionReads;
 @end
 
 @implementation MockTextClient
@@ -47,10 +51,16 @@
 }
 
 - (NSRange)selectedRange {
+    self.selectionReads++;
     return self.selection;
 }
 
 - (NSAttributedString *)attributedSubstringFromRange:(NSRange)range {
+    self.requestedRange = range;
+    if (self.throwOnContext)
+        [NSException raise:NSRangeException format:@"Context changed"];
+    if (self.returnedContext)
+        return [[NSAttributedString alloc] initWithString:self.returnedContext];
     if (self.denyContext || !self.context || NSMaxRange(range) > self.context.length) {
         return nil;
     }
@@ -161,6 +171,92 @@ static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags)
     XCTAssertFalse(HIMShouldCapitalizeAtContext(@"e.g. ", YES));
     XCTAssertFalse(HIMShouldCapitalizeAtContext(@"  ", NO));
     XCTAssertFalse(HIMShouldCapitalizeAtContext(nil, YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"", NO));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"(etc. ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"(Mr. ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"\"Mr. \" ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"[“U.S.”] ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"'Dr.' ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"[Hello!] ", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"{\"'Really?'\"} \"", YES));
+    XCTAssertTrue(HIMShouldCapitalizeAtContext(@"\"Hello. \" ", YES));
+    XCTAssertFalse(HIMShouldCapitalizeAtContext(@"[Hello!]", YES));
+}
+
+- (void)testSentenceCapitalizationRequiresAnInsertionPoint {
+    XCTAssertFalse(HIMShouldCapitalizeClient([NSObject new]));
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client)); // NSNotFound
+    self.client.selection = NSMakeRange(0, 3);
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+    self.client.context = @"Hi! world";
+    self.client.selection = NSMakeRange(4, 5);
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+    self.client.selection = NSMakeRange(4, 0);
+    XCTAssertTrue(HIMShouldCapitalizeClient(self.client));
+    self.client.returnedContext = @"";
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+    self.client.throwOnContext = YES;
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+}
+
+- (void)testSentenceCapitalizationBoundsUTF16Context {
+    NSString *spaces = [@"" stringByPaddingToLength:32 withString:@" " startingAtIndex:0];
+    self.client.context = [@"x" stringByAppendingString:spaces];
+    self.client.selection = NSMakeRange(33, 0);
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+    XCTAssertTrue(NSEqualRanges(self.client.requestedRange, NSMakeRange(1, 32)));
+
+    self.client.context = [@"😀" stringByAppendingString:[[spaces substringToIndex:29] stringByAppendingString:@"! "]];
+    // A client may expand the range to avoid splitting the leading surrogate pair.
+    self.client.returnedContext = self.client.context;
+    XCTAssertFalse(HIMShouldCapitalizeClient(self.client));
+    XCTAssertTrue(NSEqualRanges(self.client.requestedRange, NSMakeRange(1, 32)));
+    self.client.returnedContext = nil;
+    self.client.context = @"😀 Hello! ";
+    self.client.selection = NSMakeRange(self.client.context.length, 0);
+    XCTAssertTrue(HIMShouldCapitalizeClient(self.client));
+}
+
+- (void)testSentenceCapitalizationPreservesSubstitutionPreeditAndCommit {
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.selection = NSMakeRange(0, 0);
+    NSDictionary *expansions = @{@"you" : @"you@example.com", @"ec" : @"echo hi", @"ph" : @"iPhone", @"hi" : @"hello"};
+    for (NSString *key in expansions) {
+        [self.engine addSubstitution:key value:expansions[key]];
+        [self typeString:key];
+        NSArray *candidates = [self.controller valueForKey:@"_candidates"];
+        XCTAssertEqualObjects(candidates[1], expansions[key]);
+        XCTAssertTrue([self.controller handleEvent:KeyDown(124, @"\uF703") client:self.client]);
+        XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, expansions[key]);
+        XCTAssertTrue([self.controller handleEvent:KeyDown(36, @"\r") client:self.client]);
+        XCTAssertEqualObjects(self.client.insertedTexts.lastObject, expansions[key]);
+    }
+}
+
+- (void)testSentenceCapitalizationRespectsTypedCaseAndBackspace {
+    XCTAssertFalse([self.preferences boolForKey:HIMPreferenceAutoCapitalizeSentences]);
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.selection = NSMakeRange(0, 0);
+    for (NSString *word in @[ @"iPhone", @"iPad", @"macOS", @"hELLo", @"IPad" ]) {
+        [self typeString:word];
+        XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, word);
+        XCTAssertTrue([self.controller handleEvent:KeyDown(36, @"\r") client:self.client]);
+        XCTAssertEqualObjects(self.client.insertedTexts.lastObject, word);
+    }
+    [self typeString:@"heL"];
+    XCTAssertTrue([self.controller handleEvent:KeyDown(51, @"\b") client:self.client]);
+    XCTAssertEqualObjects(self.client.markedTexts.lastObject.string, @"He");
+    XCTAssertEqual(self.client.selectionReads, 6U);
+}
+
+- (void)testSentenceCapitalizationOfSpellingSuggestions {
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.selection = NSMakeRange(0, 0);
+    [self typeString:@"awsome"];
+    NSArray *candidates = [self.controller valueForKey:@"_candidates"];
+    XCTAssertTrue([candidates containsObject:@"Awesome"]);
+    XCTAssertFalse([candidates containsObject:@"awesome"]);
+    XCTAssertEqualObjects(candidates.firstObject, @"Awsome");
 }
 
 - (void)testSentenceCapitalizationUsesClientContextAndPreference {
@@ -307,6 +403,8 @@ static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags)
 }
 
 - (void)testPinyinDisabledSkipsPinyinAndUnstartedPinyinModeIsSafeWhenEnabled {
+    [self.preferences setBool:YES forKey:HIMPreferenceAutoCapitalizeSentences];
+    self.client.selection = NSMakeRange(0, 0);
     [self tapRightCommandWithFlagsOnRelease:0]; // -> raw English
     [self tapRightCommandWithFlagsOnRelease:0]; // -> smart English
     [self.preferences setBool:YES forKey:HIMPreferenceEnablePinyinInput];
@@ -315,6 +413,7 @@ static NSEvent *FlagsChanged(unsigned short keyCode, NSEventModifierFlags flags)
     XCTAssertFalse([self.controller handleEvent:KeyDown(45, @"n") client:self.client]);
     [self tapRightCommandWithFlagsOnRelease:0]; // -> raw English
     XCTAssertFalse([self.controller handleEvent:KeyDown(0, @"a") client:self.client]);
+    XCTAssertEqual(self.client.selectionReads, 0U);
 }
 
 - (void)testDeallocDestroysOwnedRimeSession {

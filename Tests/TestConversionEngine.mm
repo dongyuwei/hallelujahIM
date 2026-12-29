@@ -17,6 +17,20 @@
 
 @end
 
+// Stable spellings independent of the system spell checker's language and version.
+@interface SpellingTestEngine : ConversionEngine
+@end
+
+@implementation SpellingTestEngine
+- (NSMutableArray *)wordsStartsWith:(NSString *)prefix {
+    return [NSMutableArray array];
+}
+
+- (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer {
+    return @[ @"iPhone", @"iPad", @"macOS", @"awesome", @"Awesome" ];
+}
+@end
+
 @interface TestConversionEngine : XCTestCase
 @property RecordingConversionEngine *engine;
 @property NSString *supportDir;
@@ -278,6 +292,24 @@
     XCTAssertTrue(candidates3.count == 4);
     NSArray *words4 = [candidates3 subarrayWithRange:NSMakeRange(0, 4)];
     XCTAssertTrue([[words4 componentsJoinedByString:@","] isEqualToString:@"Awsome,awesome,assume,assumes"]);
+}
+
+- (void)testSentenceCapitalizationPreservesSuggestedCase {
+    SpellingTestEngine *engine = [[SpellingTestEngine alloc] initWithSupportDirectory:self.supportDir
+                                                                               bundle:[NSBundle bundleForClass:[self class]]];
+    NSArray *candidates = [engine getCandidates:@"iphnoe" capitalizeInitial:YES];
+    XCTAssertEqualObjects(candidates, (@[ @"Iphnoe", @"iPhone", @"iPad", @"macOS", @"Awesome" ]));
+    XCTAssertEqualObjects([engine getCandidates:@"iphone" capitalizeInitial:YES].firstObject, @"iPhone");
+    XCTAssertEqualObjects([engine getCandidates:@"IPhone" capitalizeInitial:YES].firstObject, @"IPhone");
+    [engine waitForPreparedData];
+}
+
+- (void)testSentenceCapitalizationKeepsExpansionSeparateFromPrefixMatches {
+    [self.engine addSubstitution:@"tes" value:@"test"];
+    NSArray *words = [self.engine getCandidates:@"tes" capitalizeInitial:YES];
+    XCTAssertEqualObjects([words subarrayWithRange:NSMakeRange(0, 3)], (@[ @"Tes", @"test", @"Test" ]));
+    XCTAssertEqualObjects([self.engine getCandidates:@"Tes" capitalizeInitial:YES][1], @"test");
+    XCTAssertEqualObjects([self.engine getCandidates:@"Tes"][1], @"Test");
 }
 
 - (void)testGetPinyinCandidates {
