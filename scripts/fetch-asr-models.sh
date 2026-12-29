@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch and unpack tinyasr models (uncompressed .tzf and silero_vad.onnx) for bundling.
-# Usage: bash scripts/fetch-asr-models.sh [zh|en|all]
+# Usage: bash scripts/fetch-asr-models.sh [zh|en|lid|all]
 # Env:
 #   TINYASR_MODEL_DIR   local directory containing .tzf.gz / .onnx.gz files (skips network if present)
 #   ASR_MODEL_SOURCE    "github" (default, GitHub raw first) or "mirror" (hf-mirror.com first)

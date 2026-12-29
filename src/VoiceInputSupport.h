@@ -15,6 +15,9 @@ NSString *HIMJoinVoiceWordsContinuing(NSArray<NSDictionary *> *words, NSString *
 NSString *HIMJoinVoiceTexts(NSString *left, NSString *right);
 CGFloat HIMVoiceTranscriptTailOffset(CGFloat textWidth, CGFloat viewportWidth);
 CGFloat HIMVoiceWaveformBarHeight(float normalizedLevel, CGFloat minHeight, CGFloat maxHeight);
+void HIMVoiceAppendRingData(NSMutableData *buffer, NSData *data, NSUInteger maxBytes);
+NSData *HIMVoiceTailData(NSData *data, NSUInteger maxBytes);
+NSString *HIMVoiceStringByKeepingTail(NSString *string, NSUInteger maxUTF16Length);
 
 #ifdef __cplusplus
 }
@@ -35,19 +38,16 @@ static inline void HIMVoiceTriggerReset(HIMVoiceTriggerState *state) {
 }
 
 // kVK_RightOption == 61. Triggers only when Right Option alone is pressed and released within
-// 0.6 s: no other key down/up, no other modifier (Cmd/Shift/Ctrl or their FlagsChanged) held or
-// pressed in between. Caps Lock state is ignored.
+// 0.6 s: no other key down/up, mouse down, or other modifier (Cmd/Shift/Ctrl or their FlagsChanged)
+// held or pressed in between. Caps Lock state is ignored.
 static inline BOOL HIMVoiceTriggerHandleEvent(HIMVoiceTriggerState *state, NSEventType eventType, unsigned short keyCode,
                                               NSUInteger modifiers, NSTimeInterval timestamp) {
     NSUInteger otherModifierMask =
         NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagFunction;
-    if (eventType == NSEventTypeKeyDown || eventType == NSEventTypeKeyUp) {
+    if (eventType != NSEventTypeFlagsChanged) {
         if (state->optionDown) {
             state->interrupted = YES;
         }
-        return NO;
-    }
-    if (eventType != NSEventTypeFlagsChanged) {
         return NO;
     }
     if (keyCode != 61) {

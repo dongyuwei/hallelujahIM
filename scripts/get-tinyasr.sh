@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the pinned tinyasr C library (universal arm64 + x86_64 staticlib) into tinyasr/dist.
-# Runs once per (pinned commit, script version, rustc version): later calls exit in milliseconds.
+# Runs once per (pinned commit, script version, rustc version, Cargo.lock hash): later calls exit in milliseconds.
 # Source is always extracted with `git archive <pinned-commit>` so uncommitted local edits never leak in.
 # Env:
 #   TINYASR_SRC_DIR        git repo/checkout directory to read the pinned commit object from (optional)
@@ -23,9 +23,11 @@ if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; the
     exit 1
 fi
 
+LOCK_FILE="${ROOT_DIR}/scripts/tinyasr-Cargo.lock"
+LOCK_SHA="$(shasum -a 256 "${LOCK_FILE}" | awk '{print $1}')"
 SCRIPT_SHA="$(shasum -a 256 "$0" | awk '{print $1}')"
 RUSTC_VERSION="$(rustc --version)"
-STAMP_VALUE="${TINYASR_COMMIT}:${SCRIPT_SHA}:${RUSTC_VERSION}"
+STAMP_VALUE="${TINYASR_COMMIT}:${SCRIPT_SHA}:${RUSTC_VERSION}:${LOCK_SHA}"
 
 if [ "${FORCE_TINYASR_REBUILD:-0}" != "1" ] \
     && [ -f "${LIB_FILE}" ] && [ -f "${HDR_FILE}" ] && [ -f "${LID_HDR_FILE}" ] && [ -f "${STAMP_FILE}" ] \
@@ -66,12 +68,13 @@ fi
 rm -rf "${SRC_COPY}"
 mkdir -p "${SRC_COPY}"
 git -C "${REPO_DIR}" archive "${TINYASR_COMMIT}" src include Cargo.toml | tar -x -C "${SRC_COPY}"
+cp "${LOCK_FILE}" "${SRC_COPY}/Cargo.lock"
 
 export CARGO_TARGET_DIR="${ROOT_DIR}/tinyasr/cargo-target"
 # Strip local checkout path differences from compiler debug/remap metadata for reproducibility.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${SRC_COPY}=tinyasr-src"
-cargo build --manifest-path "${SRC_COPY}/Cargo.toml" --release --features c-api --target aarch64-apple-darwin
-cargo build --manifest-path "${SRC_COPY}/Cargo.toml" --release --features c-api --target x86_64-apple-darwin
+cargo build --locked --manifest-path "${SRC_COPY}/Cargo.toml" --release --features c-api --target aarch64-apple-darwin
+cargo build --locked --manifest-path "${SRC_COPY}/Cargo.toml" --release --features c-api --target x86_64-apple-darwin
 
 mkdir -p "${DIST_DIR}/lib" "${DIST_DIR}/include"
 xcrun lipo -create \

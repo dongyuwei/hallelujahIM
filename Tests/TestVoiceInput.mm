@@ -1,5 +1,6 @@
 #import "CandidatePanel.h"
 #import "ConversionEngine.h"
+#import "InputController.h"
 #import "InputServices.h"
 #import "PreferenceKeys.h"
 #import "PreferencesWindowController.h"
@@ -59,6 +60,83 @@ static NSTextField *_voiceModelStatus(PreferencesWindowController *wc) { return 
     return [NSError errorWithDomain:@"com.hallelujah.test.download" code:-99 userInfo:nil];
 }
 
+@end
+
+@interface HIMStubVoiceService : VoiceInputService
+@property(nonatomic) BOOL stubActive;
+@property(nonatomic) NSUInteger startCount;
+@property(nonatomic) NSUInteger stopCount;
+@property(nonatomic) NSUInteger cancelCount;
+@end
+
+@implementation HIMStubVoiceService
+- (BOOL)isActive {
+    return self.stubActive;
+}
+- (void)startWithClient:(id)client {
+    self.stubActive = YES;
+    self.startCount++;
+}
+- (void)stopAndFinish {
+    self.stubActive = NO;
+    self.stopCount++;
+}
+- (void)cancel {
+    self.stubActive = NO;
+    self.cancelCount++;
+}
+@end
+
+@interface HIMVoiceTestClient : NSObject
+@property(nonatomic, strong) NSMutableArray<NSString *> *insertedTexts;
+@property(nonatomic, strong) NSMutableArray<NSAttributedString *> *markedTexts;
+@end
+
+@implementation HIMVoiceTestClient
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _insertedTexts = [NSMutableArray array];
+        _markedTexts = [NSMutableArray array];
+    }
+    return self;
+}
+- (void)insertText:(id)text replacementRange:(NSRange)replacementRange {
+    NSString *str = [text isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)text string] : text;
+    [_insertedTexts addObject:str ?: @""];
+}
+- (void)setMarkedText:(id)text selectionRange:(NSRange)selectionRange replacementRange:(NSRange)replacementRange {
+    NSAttributedString *attr =
+        [text isKindOfClass:[NSAttributedString class]] ? text : [[NSAttributedString alloc] initWithString:text ?: @""];
+    [_markedTexts addObject:attr];
+}
+- (void)overrideKeyboardWithKeyboardNamed:(NSString *)keyboardName {
+}
+- (void)attributesForCharacterIndex:(NSInteger)index lineHeightRectangle:(NSRectPointer)lineHeightRectangle {
+    if (lineHeightRectangle) {
+        *lineHeightRectangle = NSMakeRect(100, 500, 0, 20);
+    }
+}
+@end
+
+@interface HIMBlockingDownloadModelManager : VoiceModelManager
+@property(nonatomic) dispatch_semaphore_t firstDownloadEntered;
+@property(nonatomic) dispatch_semaphore_t releaseFirstDownload;
+@property(nonatomic) NSUInteger downloadCalls;
+@end
+
+@implementation HIMBlockingDownloadModelManager
+- (NSError *)downloadGzFileName:(NSString *)gzFileName
+                         source:(NSString *)source
+                       partPath:(NSString *)partPath
+                       progress:(void (^)(double))progress {
+    self.downloadCalls++;
+    if (self.downloadCalls == 1) {
+        dispatch_semaphore_signal(self.firstDownloadEntered);
+        dispatch_semaphore_wait(self.releaseFirstDownload, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    }
+    return [NSError errorWithDomain:@"com.hallelujah.test.download" code:-99 userInfo:nil];
+}
 @end
 
 @interface TestVoiceInput : XCTestCase
@@ -151,6 +229,130 @@ static NSTextField *_voiceModelStatus(PreferencesWindowController *wc) { return 
         XCTAssertFalse([self flagsEvent:&state keyCode:61 modifiers:NSEventModifierFlagOption time:base]);
         XCTAssertTrue([self flagsEvent:&state keyCode:61 modifiers:0 time:base + 0.1]);
     }
+}
+
+- (void)testMouseDownAndNonOptionEventsInterruptOptionTap {
+    HIMVoiceTriggerState state;
+    HIMVoiceTriggerReset(&state);
+    [self flagsEvent:&state keyCode:61 modifiers:NSEventModifierFlagOption time:1.0];
+    XCTAssertFalse(HIMVoiceTriggerHandleEvent(&state, NSEventTypeLeftMouseDown, 0, NSEventModifierFlagOption, 1.1));
+    XCTAssertFalse([self flagsEvent:&state keyCode:61 modifiers:0 time:1.2]);
+
+    HIMVoiceTriggerReset(&state);
+    [self flagsEvent:&state keyCode:61 modifiers:NSEventModifierFlagOption time:2.0];
+    HIMVoiceTriggerHandleEvent(&state, NSEventTypeScrollWheel, 0, 0, 2.05);
+    XCTAssertFalse([self flagsEvent:&state keyCode:61 modifiers:0 time:2.1]);
+}
+
+#pragma mark - Voice InputController integration (stubbed voice service)
+
+- (NSEvent *)keyEvent:(NSEventType)type
+              keyCode:(unsigned short)keyCode
+                chars:(NSString *)chars
+            modifiers:(NSUInteger)mods
+                 time:(NSTimeInterval)t {
+    return [NSEvent keyEventWithType:type
+                            location:NSZeroPoint
+                       modifierFlags:mods
+                           timestamp:t
+                        windowNumber:0
+                             context:nil
+                          characters:chars ?: @""
+         charactersIgnoringModifiers:(chars ?: @"").lowercaseString
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+- (InputController *)controllerWithStubVoice:(HIMStubVoiceService **)outStub client:(id *)outClient {
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:[@"voice-ic-" stringByAppendingString:[NSUUID UUID].UUIDString]];
+    HIMRegisterDefaultPreferences(prefs);
+    [prefs setBool:YES forKey:HIMPreferenceEnableVoiceInput];
+    ConversionEngine *conv = [[ConversionEngine alloc] initWithSupportDirectory:self.tempDir bundle:[NSBundle bundleForClass:[self class]]];
+    InputServices *services = [[InputServices alloc] initWithPreferences:prefs
+                                                        conversionEngine:conv
+                                                              rimeEngine:[[RimeEngine alloc] init]
+                                                          candidatePanel:[[CandidatePanel alloc] init]];
+    HIMStubVoiceService *stub = [[HIMStubVoiceService alloc]
+        initWithPreferences:prefs
+               modelManager:[[VoiceModelManager alloc] initWithUserModelDirectory:self.tempDir
+                                                                           bundle:[NSBundle bundleForClass:[self class]]]
+                  asrEngine:[[TinyAsrEngine alloc] init]];
+    [services setValue:stub forKey:@"_voiceInputService"];
+    HIMVoiceTestClient *client = [[HIMVoiceTestClient alloc] init];
+    InputController *controller = [[InputController alloc] initWithServices:services];
+    [controller activateServer:client];
+    if (outStub) {
+        *outStub = stub;
+    }
+    if (outClient) {
+        *outClient = client;
+    }
+    return controller;
+}
+
+- (void)testEscWhileRightOptionHeldCancelsWithoutRestartingOnRelease {
+    HIMStubVoiceService *stub = nil;
+    id client = nil;
+    InputController *controller = [self controllerWithStubVoice:&stub client:&client];
+    NSUInteger mask = [controller recognizedEvents:nil];
+    XCTAssertTrue((mask & NSEventMaskLeftMouseDown) && (mask & NSEventMaskRightMouseDown) && (mask & NSEventMaskOtherMouseDown));
+
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:NSEventModifierFlagOption time:10.0]
+                     client:client];
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:0 time:10.15] client:client];
+    XCTAssertEqual(stub.startCount, (NSUInteger)1);
+    XCTAssertTrue(stub.stubActive);
+
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:NSEventModifierFlagOption time:10.3]
+                     client:client];
+    XCTAssertTrue([controller handleEvent:[self keyEvent:NSEventTypeKeyDown keyCode:53 chars:@"\e" modifiers:0 time:10.4] client:client]);
+    XCTAssertEqual(stub.cancelCount, (NSUInteger)1);
+    XCTAssertFalse(stub.stubActive);
+
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:0 time:10.45] client:client];
+    XCTAssertEqual(stub.startCount, (NSUInteger)1, @"releasing Option after Esc must not restart voice");
+    XCTAssertEqual(stub.stopCount, (NSUInteger)0);
+}
+
+- (void)testOptionClickDoesNotStartVoice {
+    HIMStubVoiceService *stub = nil;
+    id client = nil;
+    InputController *controller = [self controllerWithStubVoice:&stub client:&client];
+
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:NSEventModifierFlagOption time:20.0]
+                     client:client];
+    NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                        location:NSZeroPoint
+                                   modifierFlags:NSEventModifierFlagOption
+                                       timestamp:20.1
+                                    windowNumber:0
+                                         context:nil
+                                     eventNumber:0
+                                      clickCount:1
+                                        pressure:1.0];
+    XCTAssertFalse([controller handleEvent:click client:client]);
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:0 time:20.2] client:client];
+    XCTAssertEqual(stub.startCount, (NSUInteger)0, @"⌥-click must not trigger voice");
+
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:NSEventModifierFlagOption time:21.0]
+                     client:client];
+    [controller handleEvent:[self keyEvent:NSEventTypeFlagsChanged keyCode:61 chars:nil modifiers:0 time:21.1] client:client];
+    XCTAssertEqual(stub.startCount, (NSUInteger)1);
+}
+
+- (void)testTypingDuringVoiceCancelsTailAndStillComposesKey {
+    HIMStubVoiceService *stub = nil;
+    HIMVoiceTestClient *client = nil;
+    InputController *controller = [self controllerWithStubVoice:&stub client:(id *)&client];
+    stub.stubActive = YES;
+
+    [controller handleEvent:[self keyEvent:NSEventTypeKeyDown keyCode:0 chars:@"a" modifiers:0 time:30.0] client:client];
+    XCTAssertEqual(stub.cancelCount, (NSUInteger)1);
+    XCTAssertFalse(stub.stubActive);
+    XCTAssertTrue(client.insertedTexts.count > 0 || client.markedTexts.count > 0, @"typed key must still reach normal composition");
+
+    [controller handleEvent:[self keyEvent:NSEventTypeKeyDown keyCode:53 chars:@"\e" modifiers:0 time:30.2] client:client];
+    XCTAssertEqual(stub.cancelCount, (NSUInteger)1, @"once cancelled by typing, Esc goes to normal composition instead");
 }
 
 #pragma mark - Text assembly
@@ -576,6 +778,7 @@ static uint32_t HIMReadUInt32LE(const uint8_t *p) { return (uint32_t)(p[0] | (p[
     XCTAssertEqualWithAccuracy(content.frame.size.width, 330.0, 0.5);
     XCTAssertEqualWithAccuracy(content.frame.size.height, 36.0, 0.5);
     XCTAssertTrue(window.ignoresMouseEvents); // Right Option / Esc only, never steal clicks
+    XCTAssertFalse(window.hidesOnDeactivate);
 
     // level < 0 from text-only refreshes must keep the last measured mic level.
     [panel updateWithStatus:@"Listening… (English)" committedPreview:@"你好世界" partialText:@"hello world" progress:nil level:-1];
@@ -745,6 +948,168 @@ static uint32_t HIMReadUInt32LE(const uint8_t *p) { return (uint32_t)(p[0] | (p[
 
     NSArray *events = [engine finishSessionSynchronouslyForTesting];
     XCTAssertNotNil(events);
+}
+
+- (void)testRingBufferLIDTailAndSurrogateSafeTailHelpers {
+    NSMutableData *ring = [NSMutableData data];
+    NSMutableData *first = [NSMutableData dataWithLength:8];
+    for (NSUInteger i = 0; i < 8; i++) {
+        ((uint8_t *)first.mutableBytes)[i] = (uint8_t)i;
+    }
+    HIMVoiceAppendRingData(ring, first, 10);
+    XCTAssertEqual(ring.length, (NSUInteger)8);
+
+    NSMutableData *second = [NSMutableData dataWithLength:8];
+    for (NSUInteger i = 0; i < 8; i++) {
+        ((uint8_t *)second.mutableBytes)[i] = (uint8_t)(8 + i);
+    }
+    HIMVoiceAppendRingData(ring, second, 10);
+    XCTAssertEqual(ring.length, (NSUInteger)10);
+    XCTAssertEqual(((const uint8_t *)ring.bytes)[0], (uint8_t)6, @"oldest bytes must be dropped first");
+    XCTAssertEqual(((const uint8_t *)ring.bytes)[9], (uint8_t)15, @"newest audio must be retained at the end");
+
+    NSMutableData *big = [NSMutableData dataWithLength:20];
+    for (NSUInteger i = 0; i < 20; i++) {
+        ((uint8_t *)big.mutableBytes)[i] = (uint8_t)(100 + i);
+    }
+    HIMVoiceAppendRingData(ring, big, 10);
+    XCTAssertEqual(ring.length, (NSUInteger)10);
+    XCTAssertEqual(((const uint8_t *)ring.bytes)[0], (uint8_t)110);
+
+    NSData *tail = HIMVoiceTailData(big, 6);
+    XCTAssertEqual(tail.length, (NSUInteger)6);
+    XCTAssertEqual(((const uint8_t *)tail.bytes)[0], (uint8_t)114);
+    XCTAssertEqualObjects(HIMVoiceTailData(big, 100), big);
+
+    NSMutableString *s = [NSMutableString string];
+    for (int i = 0; i < 62; i++) {
+        [s appendString:@"a"];
+    }
+    [s appendString:@"😀"]; // UTF-16 indices 62 (high), 63 (low)
+    for (int i = 0; i < 138; i++) {
+        [s appendString:@"b"];
+    }
+    NSString *kept = HIMVoiceStringByKeepingTail(s, 139); // naive cut at index 63 splits the surrogate pair
+    XCTAssertEqualObjects(kept, [@"" stringByPaddingToLength:138 withString:@"b" startingAtIndex:0]);
+    XCTAssertNotNil([kept dataUsingEncoding:NSUTF8StringEncoding]);
+    NSString *kept2 = HIMVoiceStringByKeepingTail(s, 140); // cut at high surrogate index 62 keeps pair intact
+    XCTAssertEqual(kept2.length, (NSUInteger)140);
+    XCTAssertTrue([kept2 hasPrefix:@"😀"]);
+    XCTAssertNotNil([kept2 dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+- (void)testCorruptLIDModelAndEmptyInputReportStatusMinusOneOnMainThread {
+    NSString *badLid = [self.tempDir stringByAppendingPathComponent:@"bad-linylid.bin"];
+    NSMutableData *junk = [NSMutableData dataWithLength:4096];
+    memset(junk.mutableBytes, 0x5a, junk.length);
+    [junk writeToFile:badLid atomically:YES];
+    NSString *vadPath = [HIMRepoRootFromTestFile() stringByAppendingPathComponent:@"tinyasr/models-unpacked/silero_vad.onnx"];
+
+    TinyAsrEngine *engine = [[TinyAsrEngine alloc] init];
+    XCTestExpectation *corruptDone = [self expectationWithDescription:@"corrupt lid completion"];
+    __block BOOL corruptOnMain = NO;
+    __block int32_t corruptStatus = 0;
+    [engine detectLanguageWithSamples:(const float *)junk.bytes
+                                count:100
+                              lidPath:badLid
+                              vadPath:vadPath
+                           candidates:@[ @"en", @"zh-Hans" ]
+                           completion:^(NSString *lang, float prob, int32_t status) {
+                               corruptOnMain = [NSThread isMainThread];
+                               corruptStatus = status;
+                               XCTAssertNil(lang);
+                               [corruptDone fulfill];
+                           }];
+
+    XCTestExpectation *emptyDone = [self expectationWithDescription:@"empty input completion"];
+    __block BOOL emptyReturnedToCaller = NO;
+    __block BOOL emptyOnMain = NO;
+    __block int32_t emptyStatus = 0;
+    [engine detectLanguageWithSamples:NULL
+                                count:0
+                              lidPath:badLid
+                              vadPath:vadPath
+                           candidates:@[ @"en" ]
+                           completion:^(NSString *lang, float prob, int32_t status) {
+                               emptyOnMain = [NSThread isMainThread];
+                               emptyStatus = status;
+                               XCTAssertTrue(emptyReturnedToCaller, @"empty-input completion must be async on main");
+                               [emptyDone fulfill];
+                           }];
+    emptyReturnedToCaller = YES;
+
+    [self waitForExpectationsWithTimeout:10.0 handler:nil];
+    XCTAssertTrue(corruptOnMain);
+    XCTAssertEqual(corruptStatus, -1);
+    XCTAssertTrue(emptyOnMain);
+    XCTAssertEqual(emptyStatus, -1);
+}
+
+- (void)testCancelBeforeQueuedDownloadStartsIsNotLost {
+    HIMBlockingDownloadModelManager *manager =
+        [[HIMBlockingDownloadModelManager alloc] initWithUserModelDirectory:self.tempDir bundle:[NSBundle bundleForClass:[self class]]];
+    manager.firstDownloadEntered = dispatch_semaphore_create(0);
+    manager.releaseFirstDownload = dispatch_semaphore_create(0);
+
+    XCTestExpectation *firstDone = [self expectationWithDescription:@"first superseded"];
+    [manager ensureModelFiles:@[ HIMVoiceVADModelFileName ]
+                        label:@"VAD"
+             sourcePreference:HIMVoiceDownloadSourceMirror
+                     progress:nil
+                   completion:^(BOOL success, NSError *error) {
+                       XCTAssertFalse(success);
+                       [firstDone fulfill];
+                   }];
+
+    XCTAssertEqual(dispatch_semaphore_wait(manager.firstDownloadEntered, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0);
+    XCTestExpectation *secondDone = [self expectationWithDescription:@"second cancelled before start"];
+    __block BOOL secondSuccess = YES;
+    __block NSError *secondError = nil;
+    [manager ensureModelFiles:@[ HIMVoiceVADModelFileName ]
+                        label:@"VAD"
+             sourcePreference:HIMVoiceDownloadSourceMirror
+                     progress:nil
+                   completion:^(BOOL success, NSError *error) {
+                       secondSuccess = success;
+                       secondError = error;
+                       [secondDone fulfill];
+                   }];
+    [manager cancelDownload];
+    dispatch_semaphore_signal(manager.releaseFirstDownload);
+
+    [self waitForExpectationsWithTimeout:10.0 handler:nil];
+    XCTAssertFalse(secondSuccess);
+    XCTAssertEqualObjects(secondError.domain, NSCocoaErrorDomain);
+    XCTAssertEqual(secondError.code, NSUserCancelledError);
+    XCTAssertEqual(manager.downloadCalls, (NSUInteger)1, @"cancelled queued download must not attempt network fetches");
+}
+
+- (void)testFetchScriptHashesMatchCatalogAndLocalUnpackedSizes {
+    NSString *scriptPath = [HIMRepoRootFromTestFile() stringByAppendingPathComponent:@"scripts/fetch-asr-models.sh"];
+    NSString *script = [NSString stringWithContentsOfFile:scriptPath encoding:NSUTF8StringEncoding error:nil];
+    XCTAssertNotNil(script);
+    NSDictionary *names = @{
+        @"ZH" : @"zh.tzf",
+        @"EN" : @"en-es-it-pt.tzf",
+        @"VAD" : HIMVoiceVADModelFileName,
+        @"LID" : HIMVoiceLIDModelFileName,
+    };
+    for (NSString *key in names) {
+        NSRange start = [script rangeOfString:[NSString stringWithFormat:@"RAW_SHA_%@=\"", key]];
+        XCTAssertNotEqual(start.location, NSNotFound);
+        NSString *rest = [script substringFromIndex:NSMaxRange(start)];
+        NSRange end = [rest rangeOfString:@"\""];
+        NSString *sha = [rest substringToIndex:end.location];
+        NSString *fileName = names[key];
+        XCTAssertEqualObjects(sha, [VoiceLanguageCatalog expectedSHA256ForModelFile:fileName]);
+
+        NSString *unpacked = [HIMRepoRootFromTestFile() stringByAppendingPathComponent:@"tinyasr/models-unpacked/"];
+        unpacked = [unpacked stringByAppendingPathComponent:fileName];
+        NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:unpacked error:nil];
+        if (attrs) {
+            XCTAssertEqual(attrs.fileSize, [VoiceLanguageCatalog expectedRawSizeForModelFile:fileName]);
+        }
+    }
 }
 
 - (void)testTinyAsrEngineReleasesModelsWhenIdleOrCancelled {

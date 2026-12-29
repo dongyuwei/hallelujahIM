@@ -69,7 +69,6 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
         _panel = [[VoiceInputPanel alloc] init];
         _audioCapture = [[VoiceAudioCapture alloc] init];
         _soundFeedback = [[VoiceSoundFeedback alloc] initWithDefaults:preferences];
-        [_soundFeedback warmUp];
 
         __weak typeof(self) weakSelf = self;
         _asrEngine.onEvents = ^(NSArray<NSDictionary *> *events, NSUInteger token) {
@@ -136,6 +135,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     _autoDetectInFlight = NO;
     _autoStageIndex = 0;
 
+    [_soundFeedback warmUp];
     [_panel showNearClient:client];
     [self refreshHUDStatus:@"Preparing…" progress:nil];
 
@@ -152,8 +152,6 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
             return;
         }
 
-        // Play the start chime during model loading so it finishes as microphone capture opens.
-        [self->_soundFeedback playStart];
         BOOL isAuto = [self->_language isEqualToString:HIMVoiceAutoLanguage];
         [self refreshHUDStatus:(isAuto ? @"Loading language detector…" : @"Loading model…") progress:nil];
         [self->_modelManager ensureModelsForLanguage:self->_language
@@ -177,6 +175,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                     }
                     return;
                 }
+                [innerSelf->_soundFeedback playStart];
                 if (isAuto) {
                     [innerSelf startAutoDetectionWithGeneration:gen];
                 } else {
@@ -188,8 +187,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 
 #pragma mark - Audio capture and session handoff
 
-- (BOOL)startUnifiedAudioCaptureWithGeneration:(NSUInteger)gen {
-    (void)gen;
+- (BOOL)startUnifiedAudioCapture {
     __weak typeof(self) weakSelf = self;
     NSError *audioError = nil;
     BOOL started = [_audioCapture
@@ -201,10 +199,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
             NSUInteger tokenToPush = 0;
             @synchronized(strongSelf) {
                 if (strongSelf->_detectBuffer) {
-                    NSUInteger maxBytes = 90ULL * 16000ULL * 4ULL; // cap pre-session buffer at 90 s
-                    if (strongSelf->_detectBuffer.length < maxBytes) {
-                        [strongSelf->_detectBuffer appendData:pcmFloat32];
-                    }
+                    HIMVoiceAppendRingData(strongSelf->_detectBuffer, pcmFloat32, 90ULL * 16000ULL * sizeof(float));
                 } else if (strongSelf->_state == VoiceSessionStateRecording) {
                     tokenToPush = strongSelf->_asrToken;
                 }
@@ -286,7 +281,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                                           strongSelf->_detectBuffer = nil;
                                           strongSelf->_state = VoiceSessionStateRecording;
                                       }
-                                      if ([strongSelf startUnifiedAudioCaptureWithGeneration:gen]) {
+                                      if ([strongSelf startUnifiedAudioCapture]) {
                                           [strongSelf refreshHUDStatus:[strongSelf listeningStatus] progress:nil];
                                       }
                                   }
@@ -302,7 +297,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     }
     _autoStageIndex = 0;
     [self refreshHUDStatus:@"Listening… (detecting language…)" progress:nil];
-    if (![self startUnifiedAudioCaptureWithGeneration:gen]) {
+    if (![self startUnifiedAudioCapture]) {
         return;
     }
     [self scheduleAutoLanguageCheckWithGeneration:gen afterDelay:0.5];
@@ -326,12 +321,14 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     NSArray<NSNumber *> *stage = stages[MIN(_autoStageIndex, stages.count - 1)];
 
     NSData *snapshot = nil;
+    double bufferedSeconds = 0;
     @synchronized(self) {
         if (_detectBuffer) {
-            snapshot = [_detectBuffer copy];
+            bufferedSeconds = (double)_detectBuffer.length / (4.0 * 16000.0);
+            // tinylid_detect only reads the first 30 s it is given: hand it the newest 30 s tail.
+            snapshot = HIMVoiceTailData(_detectBuffer, 30ULL * 16000ULL * sizeof(float));
         }
     }
-    double bufferedSeconds = (double)snapshot.length / (4.0 * 16000.0);
     if (!snapshot || bufferedSeconds < stage[0].doubleValue) {
         [self scheduleAutoLanguageCheckWithGeneration:gen afterDelay:0.5];
         return;
@@ -361,6 +358,10 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                            strongSelf->_autoDetectInFlight = NO;
                            if (strongSelf->_generation != gen || strongSelf->_state != VoiceSessionStatePreparing ||
                                strongSelf->_autoModelRequestStarted) {
+                               return;
+                           }
+                           if (status < 0) {
+                               [strongSelf failWithStatus:@"Language detector failed to load"];
                                return;
                            }
 
@@ -497,10 +498,11 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                 @try {
                     [_client insertText:insertPiece replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
                     NSString *context = [_lastInsertedContext stringByAppendingString:insertPiece];
-                    _lastInsertedContext = [context substringFromIndex:context.length > 64 ? context.length - 64 : 0];
+                    _lastInsertedContext = HIMVoiceStringByKeepingTail(context, 64);
                 } @catch (__unused NSException *exception) {
                 }
             }
+            _partialText = @"";
             NSString *previewPiece = HIMJoinVoiceWords(words);
             if (previewPiece.length) {
                 if (_previewBuffer.length > 0) {
@@ -510,7 +512,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                     [_previewBuffer setString:previewPiece];
                 }
                 if (_previewBuffer.length > 240) {
-                    [_previewBuffer deleteCharactersInRange:NSMakeRange(0, _previewBuffer.length - 200)];
+                    [_previewBuffer setString:HIMVoiceStringByKeepingTail(_previewBuffer, 200)];
                 }
             }
             textChanged = YES;
@@ -536,11 +538,11 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 }
 
 - (void)refreshHUDStatus:(NSString *)status progress:(NSNumber *)progressFraction withLevel:(float)level {
-    if (level < 0) {
-        [_panel updateWithStatus:status committedPreview:_previewBuffer partialText:_partialText progress:progressFraction level:-1];
-        return;
-    }
-    [_panel updateWithStatus:status committedPreview:_previewBuffer partialText:_partialText progress:progressFraction level:level];
+    [_panel updateWithStatus:status
+            committedPreview:_previewBuffer
+                 partialText:_partialText
+                    progress:progressFraction
+                       level:(level < 0 ? -1 : level)];
 }
 
 - (void)dealloc {

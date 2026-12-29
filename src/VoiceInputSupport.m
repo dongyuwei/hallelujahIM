@@ -110,3 +110,36 @@ CGFloat HIMVoiceWaveformBarHeight(float normalizedLevel, CGFloat minHeight, CGFl
     CGFloat gain = MIN(1.0, pow(effective, 0.95) * 0.85);
     return MIN(maxHeight, MAX(minHeight, minHeight + gain * (maxHeight - minHeight)));
 }
+
+void HIMVoiceAppendRingData(NSMutableData *buffer, NSData *data, NSUInteger maxBytes) {
+    if (!buffer || data.length == 0 || maxBytes == 0) {
+        return;
+    }
+    if (data.length >= maxBytes) {
+        [buffer setData:[data subdataWithRange:NSMakeRange(data.length - maxBytes, maxBytes)]];
+        return;
+    }
+    [buffer appendData:data];
+    if (buffer.length > maxBytes) {
+        [buffer setData:[buffer subdataWithRange:NSMakeRange(buffer.length - maxBytes, maxBytes)]];
+    }
+}
+
+NSData *HIMVoiceTailData(NSData *data, NSUInteger maxBytes) {
+    if (data.length <= maxBytes) {
+        return [data copy];
+    }
+    return [data subdataWithRange:NSMakeRange(data.length - maxBytes, maxBytes)];
+}
+
+NSString *HIMVoiceStringByKeepingTail(NSString *string, NSUInteger maxUTF16Length) {
+    if (string.length <= maxUTF16Length) {
+        return string ?: @"";
+    }
+    NSUInteger start = string.length - maxUTF16Length;
+    unichar first = [string characterAtIndex:start];
+    if (first >= 0xDC00 && first <= 0xDFFF) {
+        start += 1; // cut landed inside a surrogate pair: drop the whole pair
+    }
+    return [string substringFromIndex:start];
+}

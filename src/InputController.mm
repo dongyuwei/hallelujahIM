@@ -84,27 +84,42 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 }
 
 - (NSUInteger)recognizedEvents:(id)sender {
-    return NSEventMaskKeyDown | NSEventMaskFlagsChanged;
+    return NSEventMaskKeyDown | NSEventMaskFlagsChanged | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
     NSUInteger modifiers = event.modifierFlags;
+    BOOL isKeyOrFlagsEvent = (event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp || event.type == NSEventTypeFlagsChanged);
+    unsigned short keyCode = isKeyOrFlagsEvent ? event.keyCode : 0;
+    auto recordHistory = [&]() {
+        _lastModifiers[0] = _lastModifiers[1];
+        _lastEventTypes[0] = _lastEventTypes[1];
+        _lastModifiers[1] = modifiers;
+        _lastEventTypes[1] = event.type;
+    };
 
     BOOL voiceEnabled = [_preferences boolForKey:HIMPreferenceEnableVoiceInput];
     if (voiceEnabled) {
         VoiceInputService *voiceService = [self voiceService];
         if (voiceService.isActive) {
             _currentClient = sender;
-            if (event.type == NSEventTypeKeyDown && event.keyCode == KEY_ESC) {
+            if (event.type == NSEventTypeKeyDown) {
+                HIMVoiceTriggerReset(&_voiceTriggerState);
                 [voiceService cancel];
-                return YES;
-            }
-            if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, event.keyCode, modifiers, event.timestamp)) {
+                if (event.keyCode == KEY_ESC) {
+                    recordHistory();
+                    return YES;
+                }
+                // Non-ESC typing takes back the keyboard: cancel first (state becomes Idle synchronously,
+                // so no late ASR insert can clobber marked text) and let this key compose normally.
+            } else if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, keyCode, modifiers, event.timestamp)) {
                 [voiceService stopAndFinish];
+                recordHistory();
                 return YES;
             }
-        } else if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, event.keyCode, modifiers, event.timestamp)) {
+        } else if (HIMVoiceTriggerHandleEvent(&_voiceTriggerState, event.type, keyCode, modifiers, event.timestamp)) {
             [self startVoiceInputWithClient:sender];
+            recordHistory();
             return YES;
         }
     } else {
@@ -115,6 +130,7 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
     switch (event.type) {
     case NSEventTypeFlagsChanged:
         if (_lastEventTypes[1] == NSEventTypeFlagsChanged && _lastModifiers[1] == modifiers) {
+            recordHistory();
             return YES;
         }
         if (ShouldSwitchInputModeOnFlagsChanged(event.type, modifiers, _lastEventTypes[1], _lastModifiers[1], event.keyCode,
@@ -142,10 +158,7 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
         break;
     }
 
-    _lastModifiers[0] = _lastModifiers[1];
-    _lastEventTypes[0] = _lastEventTypes[1];
-    _lastModifiers[1] = modifiers;
-    _lastEventTypes[1] = event.type;
+    recordHistory();
     return handled;
 }
 
@@ -666,6 +679,7 @@ static BOOL HasStrongChineseCandidates(NSArray<NSString *> *candidates) {
 }
 
 - (void)deactivateServer:(id)sender {
+    // Intentionally stopAndFinish (not cancel): final dictated tail is still committed to the client.
     if ([_preferences boolForKey:HIMPreferenceEnableVoiceInput] && [self voiceService].isActive) {
         [[self voiceService] stopAndFinish];
     }

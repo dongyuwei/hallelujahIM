@@ -119,8 +119,8 @@ static NSError *HIMTinyAsrError(NSString *reason) {
     self->_lidModelPath = nil;
 }
 
-// Must run on _queue after any previous session was freed. At most one ASR model lives in RAM at a time:
-// the previous model is released before loading a different one to keep switching peak memory low.
+// Must run on _queue after any previous session was freed. At most one ASR model lives in RAM at a time
+// and is freed on session finish/cancel; _modelsPath only matches within a single live/starting session.
 - (tinyasr_models *)loadModelsAtASRPath:(NSString *)asrPath vadPath:(NSString *)vadPath error:(NSError **)error {
     if (self->_models && [self->_modelsPath isEqualToString:asrPath]) {
         return self->_models;
@@ -267,7 +267,9 @@ static NSError *HIMTinyAsrError(NSString *reason) {
                        completion:(void (^)(NSString *language, float probability, int32_t status))completion {
     if (!samples || count == 0 || completion == nil) {
         if (completion) {
-            completion(nil, 0, -1);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, 0, -1);
+            });
         }
         return;
     }

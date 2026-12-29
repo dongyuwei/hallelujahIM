@@ -28,12 +28,8 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 @class HIMVoiceProbeDelegate;
 
 @interface HIMProbeRaceState : NSObject
-@property(nonatomic, strong) NSLock *lock;
-@property(nonatomic, copy) NSString *winner;
-@property(nonatomic, strong) dispatch_semaphore_t semaphore;
 @property(nonatomic, strong) NSMutableArray<NSURLSession *> *sessions;
 @property(nonatomic, strong) NSMutableArray<HIMVoiceProbeDelegate *> *delegates;
-- (void)recordSource:(NSString *)source;
 @end
 
 @implementation HIMProbeRaceState
@@ -41,28 +37,16 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _lock = [[NSLock alloc] init];
-        _semaphore = dispatch_semaphore_create(0);
         _sessions = [NSMutableArray array];
         _delegates = [NSMutableArray array];
     }
     return self;
 }
 
-- (void)recordSource:(NSString *)source {
-    [self.lock lock];
-    if (!self.winner) {
-        self.winner = [source copy];
-        dispatch_semaphore_signal(self.semaphore);
-    }
-    [self.lock unlock];
-}
-
 @end
 
 @interface HIMVoiceProbeDelegate : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, copy) NSString *source;
-@property(nonatomic, weak) HIMProbeRaceState *race;
 @end
 
 @implementation HIMVoiceProbeDelegate {
@@ -305,7 +289,9 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
 
 @implementation VoiceModelManager {
     dispatch_queue_t _workQueue;
-    atomic_bool _cancelled;
+    atomic_uint_fast64_t _activeRequestID;
+    atomic_uint_fast64_t _nextRequestID;
+    uint_fast64_t _workRequestID; // accessed on _workQueue only
 }
 
 - (instancetype)init {
@@ -319,13 +305,20 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
         _userModelDirectory = [userModelDirectory copy];
         _bundle = bundle ?: [NSBundle mainBundle];
         _workQueue = dispatch_queue_create("com.hallelujah.asr.models", DISPATCH_QUEUE_SERIAL);
-        atomic_init(&_cancelled, false);
+        atomic_init(&_activeRequestID, 0);
+        atomic_init(&_nextRequestID, 0);
+        _workRequestID = 0;
     }
     return self;
 }
 
 - (void)cancelDownload {
-    atomic_store(&_cancelled, true);
+    atomic_store_explicit(&_activeRequestID, 0, memory_order_relaxed);
+}
+
+- (BOOL)isCancelledForWorkRequest {
+    uint_fast64_t workID = _workRequestID;
+    return workID == 0 || atomic_load_explicit(&_activeRequestID, memory_order_relaxed) != workID;
 }
 
 + (NSArray<NSString *> *)sourceOrderForPreference:(NSString *)sourcePreference {
@@ -430,7 +423,6 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
     for (NSString *source in sources) {
         HIMVoiceProbeDelegate *delegate = [[HIMVoiceProbeDelegate alloc] init];
         delegate.source = source;
-        delegate.race = state;
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.timeoutIntervalForRequest = 3.0;
         config.URLCache = nil;
@@ -450,7 +442,7 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
     }
 
     CFTimeInterval deadline = HIMVoiceMonotonicNow() + 1.8;
-    while (HIMVoiceMonotonicNow() < deadline && !atomic_load(&_cancelled)) {
+    while (HIMVoiceMonotonicNow() < deadline && ![self isCancelledForWorkRequest]) {
         [NSThread sleepForTimeInterval:0.1];
     }
 
@@ -528,7 +520,7 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
         [delegate.lock unlock];
 
         CFTimeInterval now = HIMVoiceMonotonicNow();
-        if (atomic_load(&_cancelled)) {
+        if ([self isCancelledForWorkRequest]) {
             resultError = HIMVoiceCancelledError();
             break;
         }
@@ -582,7 +574,10 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
     }
     // Truncation guard: if server closed connection early without error.
     unsigned long long finalSize = [fm attributesOfItemAtPath:partPath error:nil].fileSize;
-    if (delegate.totalBytes > 0 && finalSize < delegate.totalBytes) {
+    [delegate.lock lock];
+    unsigned long long expectedTotal = delegate.totalBytes;
+    [delegate.lock unlock];
+    if (expectedTotal > 0 && finalSize < expectedTotal) {
         return HIMVoiceModelError(-32, @"Downloaded file incomplete");
     }
     return nil;
@@ -629,9 +624,10 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
               completion:(void (^)(BOOL success, NSError *_Nullable error))completion {
     NSArray<NSString *> *requested = [fileNames copy];
     NSString *labelCopy = [label copy];
-    atomic_store(&_cancelled, true);
+    uint_fast64_t requestID = atomic_fetch_add_explicit(&_nextRequestID, 1, memory_order_relaxed) + 1;
+    atomic_store_explicit(&_activeRequestID, requestID, memory_order_relaxed);
     dispatch_async(_workQueue, ^{
-        atomic_store(&self->_cancelled, false);
+        self->_workRequestID = requestID;
         NSFileManager *fm = [NSFileManager defaultManager];
         NSError *dirError = nil;
         [fm createDirectoryAtPath:self->_userModelDirectory withIntermediateDirectories:YES attributes:nil error:&dirError];
@@ -691,10 +687,10 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
                             fraction:((double)doneCount / (double)totalFiles)
                               status:[NSString stringWithFormat:@"Download interrupted, retrying %@…", labelCopy]];
                 CFTimeInterval deadline = HIMVoiceMonotonicNow() + delay;
-                while (!atomic_load(&self->_cancelled) && HIMVoiceMonotonicNow() < deadline) {
+                while (![self isCancelledForWorkRequest] && HIMVoiceMonotonicNow() < deadline) {
                     [NSThread sleepForTimeInterval:MIN(0.1, MAX(0.01, deadline - HIMVoiceMonotonicNow()))];
                 }
-                if (atomic_load(&self->_cancelled)) {
+                if ([self isCancelledForWorkRequest]) {
                     cancelled = YES;
                     break;
                 }
@@ -707,7 +703,7 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
                 NSArray<NSString *> *fileSources = [orderedSources copy];
 
                 for (NSString *source in fileSources) {
-                    if (atomic_load(&self->_cancelled)) {
+                    if ([self isCancelledForWorkRequest]) {
                         cancelled = YES;
                         break;
                     }
@@ -732,7 +728,7 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
                                                                                             source, fileFraction * 100.0]];
                                         }];
 
-                    if (atomic_load(&self->_cancelled)) {
+                    if ([self isCancelledForWorkRequest]) {
                         cancelled = YES;
                         break;
                     }

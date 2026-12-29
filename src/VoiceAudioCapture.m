@@ -11,8 +11,6 @@ static const double kTargetSampleRate = 16000.0;
 
 @implementation VoiceAudioCapture {
     AVAudioEngine *_engine;
-    AVAudioConverter *_converter;
-    AVAudioFormat *_targetFormat;
     dispatch_queue_t _handlerQueue;
     atomic_bool _running;
 }
@@ -65,10 +63,9 @@ static const double kTargetSampleRate = 16000.0;
                                                                   interleaved:NO];
 
     _engine = engine;
-    _converter = (inputFormat.sampleRate > 0 && inputFormat.channelCount > 0)
-                     ? [[AVAudioConverter alloc] initFromFormat:inputFormat toFormat:targetFormat]
-                     : nil;
-    _targetFormat = targetFormat;
+    __block AVAudioConverter *tapConverter = (inputFormat.sampleRate > 0 && inputFormat.channelCount > 0)
+                                                 ? [[AVAudioConverter alloc] initFromFormat:inputFormat toFormat:targetFormat]
+                                                 : nil;
     atomic_store(&_running, true);
 
     __weak typeof(self) weakSelf = self;
@@ -81,15 +78,15 @@ static const double kTargetSampleRate = 16000.0;
                              if (!strongSelf || !atomic_load(&strongSelf->_running)) {
                                  return;
                              }
-                             AVAudioConverter *converter = strongSelf->_converter;
+                             AVAudioConverter *converter = tapConverter;
                              if (!converter && buffer.format.sampleRate > 0) {
-                                 converter = [[AVAudioConverter alloc] initFromFormat:buffer.format toFormat:strongSelf->_targetFormat];
-                                 strongSelf->_converter = converter;
+                                 converter = [[AVAudioConverter alloc] initFromFormat:buffer.format toFormat:targetFormat];
+                                 tapConverter = converter;
                              }
                              if (!converter) {
                                  return;
                              }
-                             AVAudioFormat *outFormat = strongSelf->_targetFormat;
+                             AVAudioFormat *outFormat = targetFormat;
                              double ratio = outFormat.sampleRate / buffer.format.sampleRate;
                              AVAudioFrameCount capacity = (AVAudioFrameCount)((double)buffer.frameLength * ratio) + 128;
                              AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:outFormat frameCapacity:capacity];
@@ -186,7 +183,6 @@ static const double kTargetSampleRate = 16000.0;
         [_engine stop];
         _engine = nil;
     }
-    _converter = nil;
 }
 
 - (void)dealloc {

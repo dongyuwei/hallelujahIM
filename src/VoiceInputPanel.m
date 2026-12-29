@@ -339,6 +339,7 @@ static const NSTimeInterval kWaveSampleInterval = 0.075;
     panel.ignoresMouseEvents = YES; // Right Option / Esc only; HUD never intercepts clicks.
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     panel.releasedWhenClosed = NO;
+    panel.hidesOnDeactivate = NO;
 
     HIMVoiceCapsuleSurface *surface = [[HIMVoiceCapsuleSurface alloc] initWithFrame:NSMakeRect(0, 0, kRecordingWidth, kCapsuleHeight)];
     surface.bgHex = _matrix.backgroundColor;

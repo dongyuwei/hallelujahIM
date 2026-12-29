@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -32,6 +32,12 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
+      - name: Get rustc version
+        id: rustc
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+
       - name: Cache tinyasr static library and model cache
         uses: actions/cache@v4
         with:
@@ -39,7 +45,7 @@ jobs:
             tinyasr/dist
             tinyasr/model-cache
             tinyasr/models-unpacked
-          key: tinyasr-${{ hashFiles('scripts/get-tinyasr.sh') }}
+          key: tinyasr-${{ steps.rustc.outputs.version }}-${{ hashFiles('scripts/get-tinyasr.sh') }}
 
       - name: Run unit tests
         run: sh unit-tests.sh
