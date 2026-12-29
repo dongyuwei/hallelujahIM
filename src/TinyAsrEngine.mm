@@ -6,8 +6,6 @@
 #include <sys/sysctl.h>
 #include <time.h>
 
-static const NSUInteger kMaxCachedASRModels = 2;
-
 static double HIMTinyAsrClock(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -62,15 +60,15 @@ static NSError *HIMTinyAsrError(NSString *reason) {
 
 @implementation TinyAsrEngine {
     dispatch_queue_t _queue;
-    NSMutableDictionary<NSString *, NSValue *> *_modelsByPath;
-    NSMutableArray<NSString *> *_modelLRU;
+    tinyasr_models *_models;
+    NSString *_modelsPath;
     tinyasr_session *_session;
-    NSString *_activeModelPath;
     NSUInteger _activeToken;
     NSUInteger _nextToken;
     atomic_uint_fast64_t _cancelGeneration;
     TinylidModel *_lidModel;
     NSString *_lidModelPath;
+    dispatch_source_t _memoryPressureSource;
 }
 
 - (instancetype)init {
@@ -78,8 +76,6 @@ static NSError *HIMTinyAsrError(NSString *reason) {
     if (self) {
         dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
         _queue = dispatch_queue_create("com.hallelujah.tinyasr.session", attr);
-        _modelsByPath = [NSMutableDictionary dictionary];
-        _modelLRU = [NSMutableArray array];
         _nextToken = 1;
         atomic_init(&_cancelGeneration, 0);
         if (!gTinyAsrGCDQueue) {
@@ -87,31 +83,49 @@ static NSError *HIMTinyAsrError(NSString *reason) {
                 dispatch_queue_create("com.hallelujah.tinyasr.parallel",
                                       dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INITIATED, 0));
         }
+
+        __weak typeof(self) weakSelf = self;
+        _memoryPressureSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                                                       DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, _queue);
+        dispatch_source_set_event_handler(_memoryPressureSource, ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && !strongSelf->_session) {
+                [strongSelf freeASRModelOnQueue];
+                [strongSelf freeLidModelOnQueue];
+            }
+        });
+        dispatch_resume(_memoryPressureSource);
     }
     return self;
 }
 
-// Must run on _queue.
-- (tinyasr_models *)loadModelsAtASRPath:(NSString *)asrPath vadPath:(NSString *)vadPath error:(NSError **)error {
-    NSValue *cached = _modelsByPath[asrPath];
-    if (cached) {
-        [_modelLRU removeObject:asrPath];
-        [_modelLRU addObject:asrPath];
-        return (tinyasr_models *)cached.pointerValue;
+// Must run on _queue. Only frees ASR model weights when no live session references them.
+- (void)freeASRModelOnQueue {
+    if (self->_session) {
+        return;
     }
+    if (self->_models) {
+        tinyasr_free(self->_models);
+        self->_models = NULL;
+    }
+    self->_modelsPath = nil;
+}
 
-    while (_modelLRU.count >= kMaxCachedASRModels) {
-        NSString *victim = _modelLRU.firstObject;
-        if ([victim isEqualToString:_activeModelPath]) {
-            break;
-        }
-        [_modelLRU removeObjectAtIndex:0];
-        NSValue *box = _modelsByPath[victim];
-        [_modelsByPath removeObjectForKey:victim];
-        if (box) {
-            tinyasr_free((tinyasr_models *)box.pointerValue);
-        }
+- (void)freeLidModelOnQueue {
+    if (self->_lidModel) {
+        tinylid_free(self->_lidModel);
+        self->_lidModel = NULL;
     }
+    self->_lidModelPath = nil;
+}
+
+// Must run on _queue after any previous session was freed. At most one ASR model lives in RAM at a time:
+// the previous model is released before loading a different one to keep switching peak memory low.
+- (tinyasr_models *)loadModelsAtASRPath:(NSString *)asrPath vadPath:(NSString *)vadPath error:(NSError **)error {
+    if (self->_models && [self->_modelsPath isEqualToString:asrPath]) {
+        return self->_models;
+    }
+    [self freeASRModelOnQueue];
 
     char err[512] = {0};
     tinyasr_models *m = tinyasr_load_file(asrPath.UTF8String, vadPath.UTF8String, err, sizeof(err));
@@ -122,8 +136,8 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         return NULL;
     }
     tinyasr_set_parallel_for(m, HIMGCDParallelFor, NULL, HIMPerfCores());
-    _modelsByPath[asrPath] = [NSValue valueWithPointer:m];
-    [_modelLRU addObject:asrPath];
+    self->_models = m;
+    self->_modelsPath = [asrPath copy];
     return m;
 }
 
@@ -137,8 +151,8 @@ static NSError *HIMTinyAsrError(NSString *reason) {
             tinyasr_session_free(self->_session);
             self->_session = NULL;
         }
-        self->_activeModelPath = nil;
         self->_activeToken = 0;
+        [self freeLidModelOnQueue];
 
         NSError *loadError = nil;
         tinyasr_models *m = [self loadModelsAtASRPath:asrPath vadPath:vadPath error:&loadError];
@@ -150,7 +164,6 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         }
         if (session) {
             self->_session = session;
-            self->_activeModelPath = [asrPath copy];
             self->_activeToken = token;
         }
         BOOL startedOK = (session != NULL);
@@ -213,8 +226,11 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         if (self->_session && (sessionToken == 0 || self->_activeToken == sessionToken)) {
             tinyasr_session_free(self->_session);
             self->_session = NULL;
-            self->_activeModelPath = nil;
             self->_activeToken = 0;
+        }
+        if (!self->_session) {
+            [self freeASRModelOnQueue];
+            [self freeLidModelOnQueue];
         }
         void (^onEvents)(NSArray<NSDictionary *> *, NSUInteger) = self->_onEvents;
         if (completion || (events.count > 0 && onEvents)) {
@@ -238,7 +254,8 @@ static NSError *HIMTinyAsrError(NSString *reason) {
             tinyasr_session_free(self->_session);
             self->_session = NULL;
         }
-        self->_activeModelPath = nil;
+        [self freeASRModelOnQueue];
+        [self freeLidModelOnQueue];
     });
 }
 
@@ -259,10 +276,7 @@ static NSError *HIMTinyAsrError(NSString *reason) {
 
     dispatch_async(_queue, ^{
         if (!self->_lidModel || ![self->_lidModelPath isEqualToString:lidPath]) {
-            if (self->_lidModel) {
-                tinylid_free(self->_lidModel);
-                self->_lidModel = NULL;
-            }
+            [self freeLidModelOnQueue];
             NSData *modelData = [NSData dataWithContentsOfFile:lidPath options:NSDataReadingMappedIfSafe error:nil];
             NSData *vadData = [NSData dataWithContentsOfFile:vadPath options:NSDataReadingMappedIfSafe error:nil];
             if (modelData.length > 0) {
@@ -308,14 +322,21 @@ static NSError *HIMTinyAsrError(NSString *reason) {
             out = HIMParsedEvents(tinyasr_session_finish(self->_session));
             tinyasr_session_free(self->_session);
             self->_session = NULL;
-            self->_activeModelPath = nil;
             self->_activeToken = 0;
+        }
+        if (!self->_session) {
+            [self freeASRModelOnQueue];
+            [self freeLidModelOnQueue];
         }
     });
     return out;
 }
 
 - (void)dealloc {
+    if (_memoryPressureSource) {
+        dispatch_source_cancel(_memoryPressureSource);
+        _memoryPressureSource = nil;
+    }
     if (_session) {
         tinyasr_session_free(_session);
         _session = NULL;
@@ -324,8 +345,9 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         tinylid_free(_lidModel);
         _lidModel = NULL;
     }
-    for (NSValue *box in _modelsByPath.allValues) {
-        tinyasr_free((tinyasr_models *)box.pointerValue);
+    if (_models) {
+        tinyasr_free(_models);
+        _models = NULL;
     }
 }
 

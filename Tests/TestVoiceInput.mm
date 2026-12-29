@@ -664,4 +664,46 @@ static void HIMWriteSparseFileAtSize(NSString *path, NSUInteger size) {
     XCTAssertNotNil(events);
 }
 
+- (void)testTinyAsrEngineReleasesModelsWhenIdleOrCancelled {
+    NSString *root = HIMRepoRootFromTestFile();
+    NSString *asrPath = [root stringByAppendingPathComponent:@"tinyasr/models-unpacked/zh.tzf"];
+    NSString *vadPath = [root stringByAppendingPathComponent:@"tinyasr/models-unpacked/silero_vad.onnx"];
+    XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:asrPath]);
+
+    TinyAsrEngine *engine = [[TinyAsrEngine alloc] init];
+    for (int round = 0; round < 2; round++) {
+        XCTestExpectation *started = [self expectationWithDescription:[NSString stringWithFormat:@"session %d started", round]];
+        __block NSUInteger token = 0;
+        [engine startSessionWithLanguage:@"zh-Hans"
+                                 asrPath:asrPath
+                                 vadPath:vadPath
+                              completion:^(BOOL success, NSError *error, NSUInteger sessionToken) {
+                                  XCTAssertTrue(success, @"load failed: %@", error);
+                                  token = sessionToken;
+                                  [started fulfill];
+                              }];
+        [self waitForExpectationsWithTimeout:30.0 handler:nil];
+        XCTAssertNotNil([engine valueForKey:@"_modelsPath"]);
+
+        XCTestExpectation *stopped = [self expectationWithDescription:[NSString stringWithFormat:@"session %d stopped", round]];
+        if (round == 0) {
+            [engine finishSessionForToken:token
+                               completion:^{
+                                   XCTAssertNil([engine valueForKey:@"_modelsPath"]);
+                                   XCTAssertNil([engine valueForKey:@"_lidModelPath"]);
+                                   [stopped fulfill];
+                               }];
+        } else {
+            [engine cancelSession];
+            [engine finishSessionForToken:token
+                               completion:^{
+                                   XCTAssertNil([engine valueForKey:@"_modelsPath"]);
+                                   XCTAssertNil([engine valueForKey:@"_lidModelPath"]);
+                                   [stopped fulfill];
+                               }];
+        }
+        [self waitForExpectationsWithTimeout:30.0 handler:nil];
+    }
+}
+
 @end
