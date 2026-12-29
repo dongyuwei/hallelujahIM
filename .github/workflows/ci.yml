@@ -95,7 +95,7 @@ jobs:
           CHANGELOG="$(git log --pretty=format:'%s' "$RANGE" | head -n 30)"
 
           ASSETS=()
-          for f in "${VARIANT_OUT_DIR}"/*.pkg "${VARIANT_OUT_DIR}"/*.app.zip; do
+          for f in "${VARIANT_OUT_DIR}"/*.pkg; do
             ASSETS+=("$f")
           done
 
@@ -107,7 +107,7 @@ jobs:
           - zh: bundles the Chinese model (zh.tzf, Simplified + Traditional)
           - en: bundles the English model (en-es-it-pt.tzf, used as English only)
           - both: bundles both Chinese and English models (zero model download for zh-Hans / zh-Hant / en)
-          Each variant is provided as a per-user .pkg installer and a manual-install .app.zip."
+          Each variant is provided as a per-user .pkg installer."
           if [ -n "$CHANGELOG" ]; then
             NOTES="$(printf '%s\n\n%s' "$NOTES" "$CHANGELOG")"
           fi

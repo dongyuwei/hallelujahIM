@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Produce four app variants from one compiled base app and package each into .pkg and .app.zip:
+# Produce four app variants from one compiled base app and package each into a per-user .pkg:
 #   default : no bundled voice model (models downloaded on demand at runtime)
 #   zh      : bundles zh.tzf + silero_vad.onnx
 #   en      : bundles en-es-it-pt.tzf + silero_vad.onnx (voice uses the "en" language only)
@@ -53,15 +53,12 @@ make_variant() {
     codesign --verify --deep --strict "${app}"
 
     local pkg_path="${OUT_DIR}/hallelujah-${variant}-${VERSION}-${SHA}.pkg"
-    local zip_path="${OUT_DIR}/hallelujah-${variant}-${VERSION}-${SHA}.app.zip"
     APP_PATH="${app}" VERSION="${VERSION}" OUTPUT_PKG="${pkg_path}" PKG_POSTINSTALL_ACTION="${POSTINSTALL_ACTION}" \
         bash package/build-package.bash
-    ditto -c -k --sequesterRsrc --keepParent "${app}" "${zip_path}"
 
     rm -rf "${stage}"
     echo "Variant ${variant} ready:"
     echo "  pkg: ${pkg_path}"
-    echo "  zip: ${zip_path}"
 }
 
 make_variant "default"
