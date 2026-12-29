@@ -4,8 +4,21 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <XCTest/XCTest.h>
 
+@interface RecordingConversionEngine : ConversionEngine
+@property NSArray *suggestions;
+@end
+
+@implementation RecordingConversionEngine
+
+- (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer {
+    self.suggestions = [super getSuggestionOfSpellChecker:buffer];
+    return self.suggestions;
+}
+
+@end
+
 @interface TestConversionEngine : XCTestCase
-@property ConversionEngine *engine;
+@property RecordingConversionEngine *engine;
 @property NSString *supportDir;
 
 @end
@@ -15,7 +28,8 @@
 - (void)setUp {
     self.supportDir =
         [NSTemporaryDirectory() stringByAppendingPathComponent:[@"him-engine-test-" stringByAppendingString:[NSUUID UUID].UUIDString]];
-    self.engine = [[ConversionEngine alloc] initWithSupportDirectory:self.supportDir bundle:[NSBundle bundleForClass:[self class]]];
+    self.engine = [[RecordingConversionEngine alloc] initWithSupportDirectory:self.supportDir
+                                                                       bundle:[NSBundle bundleForClass:[self class]]];
     [self.engine waitForPreparedData];
 }
 
@@ -213,17 +227,29 @@
     NSArray *candidates = [self.engine getCandidates:input];
     XCTAssertEqualObjects(candidates.firstObject, input);
 
-    // Up to four macOS guesses can precede or duplicate the Phonex suggestions.
-    NSUInteger prefixLength = MIN(candidates.count, 1U + 4U);
-    NSArray *prefix = [candidates subarrayWithRange:NSMakeRange(0, prefixLength)];
-    NSMutableOrderedSet *expected = [NSMutableOrderedSet orderedSetWithArray:prefix];
-    [expected addObjectsFromArray:@[ @"cash", @"case", @"cases", @"cisco" ]];
+    // Check Phonex before deduplication: macOS can suggest the same words first.
+    NSArray *phonex = @[ @"cash", @"case", @"cases", @"cisco" ];
+    NSArray *suggestions = self.engine.suggestions;
+    XCTAssertGreaterThanOrEqual(suggestions.count, phonex.count);
+    if (suggestions.count < phonex.count) {
+        return;
+    }
+    NSUInteger guessCount = suggestions.count - phonex.count;
+    XCTAssertLessThanOrEqual(guessCount, 4U);
+    XCTAssertEqualObjects([suggestions subarrayWithRange:NSMakeRange(guessCount, phonex.count)], phonex);
+
+    NSMutableOrderedSet *expected = [NSMutableOrderedSet orderedSetWithObject:input];
+    for (NSString *guess in [suggestions subarrayWithRange:NSMakeRange(0, guessCount)]) {
+        [expected addObject:[guess hasPrefix:@"ceshi"] ? [input stringByAppendingString:[guess substringFromIndex:input.length]] : guess];
+    }
+    [expected addObjectsFromArray:phonex];
     NSArray *translations = @[
         @"测试", @"to test (machinery etc)", @"to test (students)", @"test", @"quiz", @"exam", @"beta (software)", @"侧室", @"sideroom",
         @"concubine", @"策士", @"strategist", @"counsellor on military strategy", @"策试",
         @"imperial exam involving writing essay on policy 策論|策论"
     ];
-    XCTAssertEqualObjects(candidates, [expected.array arrayByAddingObjectsFromArray:translations]);
+    [expected addObjectsFromArray:translations];
+    XCTAssertEqualObjects(candidates, expected.array);
 }
 
 - (void)testGetCandidates {
