@@ -18,6 +18,47 @@ static NSString *HIMRepoRootFromTestFile(void) {
 
 static NSTextField *_voiceModelStatus(PreferencesWindowController *wc) { return [wc valueForKey:@"_voiceModelStatusLabel"]; }
 
+@interface VoiceModelManager (HIMVoiceDownloadTesting)
+- (NSError *)downloadGzFileName:(NSString *)gzFileName
+                         source:(NSString *)source
+                       partPath:(NSString *)partPath
+                       progress:(void (^)(double fileFraction))progress;
+- (NSArray<NSNumber *> *)downloadRetryDelays;
+@end
+
+@interface HIMRetryFailingModelManager : VoiceModelManager
+@property(nonatomic, strong) NSMutableArray<NSString *> *attemptedSources;
+@property(nonatomic) NSTimeInterval firstRetryDelay;
+@end
+
+@implementation HIMRetryFailingModelManager
+
+- (instancetype)initWithUserModelDirectory:(NSString *)dir bundle:(NSBundle *)bundle {
+    self = [super initWithUserModelDirectory:dir bundle:bundle];
+    if (self) {
+        _attemptedSources = [NSMutableArray array];
+        _firstRetryDelay = 0.05;
+    }
+    return self;
+}
+
+- (NSArray<NSNumber *> *)downloadRetryDelays {
+    return @[ @(self.firstRetryDelay), @0.05 ];
+}
+
+- (NSError *)downloadGzFileName:(NSString *)gzFileName
+                         source:(NSString *)source
+                       partPath:(NSString *)partPath
+                       progress:(void (^)(double))progress {
+    (void)gzFileName;
+    (void)partPath;
+    (void)progress;
+    [self.attemptedSources addObject:source];
+    return [NSError errorWithDomain:@"com.hallelujah.test.download" code:-99 userInfo:nil];
+}
+
+@end
+
 @interface TestVoiceInput : XCTestCase
 @property(nonatomic, copy) NSString *tempDir;
 @end
@@ -467,6 +508,160 @@ static void HIMWriteSparseFileAtSize(NSString *path, NSUInteger size) {
     [wc performSelector:NSSelectorFromString(@"chooseAutoCandidate2:") withObject:p2];
     codes = [VoiceLanguageCatalog sanitizedAutoCandidateCodesFromCSV:[prefs stringForKey:HIMPreferenceVoiceAutoCandidates]];
     XCTAssertEqual(codes.count, (NSUInteger)1);
+}
+
+#pragma mark - Hidden download source, download retry, replay cancellation
+
+- (void)testPreferencesHasNoDownloadSourcePopupAndExpectedWindowHeights {
+    NSString *suite = [@"prefs-src-hidden-" stringByAppendingString:[NSUUID UUID].UUIDString];
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    [prefs removePersistentDomainForName:suite];
+    HIMRegisterDefaultPreferences(prefs);
+
+    ConversionEngine *conv = [[ConversionEngine alloc] initWithSupportDirectory:self.tempDir bundle:[NSBundle bundleForClass:[self class]]];
+    InputServices *services = [[InputServices alloc] initWithPreferences:prefs
+                                                        conversionEngine:conv
+                                                              rimeEngine:[[RimeEngine alloc] init]
+                                                          candidatePanel:[[CandidatePanel alloc] init]];
+    VoiceModelManager *mm = [[VoiceModelManager alloc] initWithUserModelDirectory:self.tempDir
+                                                                           bundle:[NSBundle bundleForClass:[self class]]];
+    VoiceInputService *voiceService = [[VoiceInputService alloc] initWithPreferences:prefs
+                                                                        modelManager:mm
+                                                                           asrEngine:[[TinyAsrEngine alloc] init]];
+    [services setValue:voiceService forKey:@"_voiceInputService"];
+
+    PreferencesWindowController *wc = [[PreferencesWindowController alloc] initWithServices:services];
+    XCTAssertEqualObjects([prefs stringForKey:HIMPreferenceVoiceDownloadSource], HIMVoiceDownloadSourceAuto);
+    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 713.0, 1.0);
+
+    NSMutableArray<NSView *> *queue = [NSMutableArray arrayWithObject:wc.window.contentView];
+    BOOL foundSourceLabel = NO;
+    BOOL foundSourcePopup = NO;
+    while (queue.count > 0) {
+        NSView *view = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if ([view isKindOfClass:[NSTextField class]] && [((NSTextField *)view).stringValue isEqualToString:@"Model download source"]) {
+            foundSourceLabel = YES;
+        }
+        if ([view isKindOfClass:[NSPopUpButton class]]) {
+            for (NSMenuItem *item in ((NSPopUpButton *)view).itemArray) {
+                if ([item.title isEqualToString:@"GitHub first"] || [item.title isEqualToString:@"HF mirror (hf-mirror.com) first"]) {
+                    foundSourcePopup = YES;
+                }
+            }
+        }
+        [queue addObjectsFromArray:view.subviews];
+    }
+    XCTAssertFalse(foundSourceLabel);
+    XCTAssertFalse(foundSourcePopup);
+
+    [prefs setObject:HIMVoiceAutoLanguage forKey:HIMPreferenceVoiceLanguage];
+    [wc performSelector:NSSelectorFromString(@"reloadVoiceControls")];
+    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 883.0, 1.0);
+}
+
+- (void)testDownloadRetriesAfterBothSourcesFailWithBackoff {
+    HIMRetryFailingModelManager *manager =
+        [[HIMRetryFailingModelManager alloc] initWithUserModelDirectory:self.tempDir bundle:[NSBundle bundleForClass:[self class]]];
+    manager.firstRetryDelay = 0.05;
+    XCTestExpectation *done = [self expectationWithDescription:@"download retries exhausted"];
+    __block BOOL onMain = NO;
+    __block BOOL succeeded = YES;
+    __block NSError *outError = nil;
+    [manager ensureModelFiles:@[ HIMVoiceVADModelFileName ]
+                        label:@"VAD"
+             sourcePreference:HIMVoiceDownloadSourceMirror
+                     progress:nil
+                   completion:^(BOOL success, NSError *error) {
+                       onMain = [NSThread isMainThread];
+                       succeeded = success;
+                       outError = error;
+                       [done fulfill];
+                   }];
+    [self waitForExpectationsWithTimeout:10.0 handler:nil];
+
+    XCTAssertFalse(succeeded);
+    XCTAssertTrue(onMain);
+    XCTAssertEqualObjects(outError.domain, @"com.hallelujah.test.download");
+    XCTAssertEqual(manager.attemptedSources.count, (NSUInteger)6);
+    NSArray *expected = @[
+        HIMVoiceDownloadSourceMirror, HIMVoiceDownloadSourceGitHub, HIMVoiceDownloadSourceMirror, HIMVoiceDownloadSourceGitHub,
+        HIMVoiceDownloadSourceMirror, HIMVoiceDownloadSourceGitHub
+    ];
+    XCTAssertEqualObjects(manager.attemptedSources, expected);
+}
+
+- (void)testDownloadCancelDuringRetryBackoffStopsRetrying {
+    HIMRetryFailingModelManager *manager =
+        [[HIMRetryFailingModelManager alloc] initWithUserModelDirectory:self.tempDir bundle:[NSBundle bundleForClass:[self class]]];
+    manager.firstRetryDelay = 10.0;
+    XCTestExpectation *done = [self expectationWithDescription:@"cancelled during backoff"];
+    __block BOOL succeeded = YES;
+    __block NSError *outError = nil;
+    [manager ensureModelFiles:@[ HIMVoiceVADModelFileName ]
+        label:@"VAD"
+        sourcePreference:HIMVoiceDownloadSourceMirror
+        progress:^(double fraction, NSString *status) {
+            (void)fraction;
+            if ([status containsString:@"retrying"]) {
+                [manager cancelDownload];
+            }
+        }
+        completion:^(BOOL success, NSError *error) {
+            succeeded = success;
+            outError = error;
+            [done fulfill];
+        }];
+    [self waitForExpectationsWithTimeout:10.0 handler:nil];
+
+    XCTAssertFalse(succeeded);
+    XCTAssertEqualObjects(outError.domain, NSCocoaErrorDomain);
+    XCTAssertEqual(outError.code, NSUserCancelledError);
+    XCTAssertEqual(manager.attemptedSources.count, (NSUInteger)2);
+}
+
+- (void)testTinyAsrEngineCancelDuringBufferedReplayDoesNotBlockNextSession {
+    NSString *root = HIMRepoRootFromTestFile();
+    NSString *asrPath = [root stringByAppendingPathComponent:@"tinyasr/models-unpacked/zh.tzf"];
+    NSString *vadPath = [root stringByAppendingPathComponent:@"tinyasr/models-unpacked/silero_vad.onnx"];
+    XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:asrPath]);
+
+    TinyAsrEngine *engine = [[TinyAsrEngine alloc] init];
+    XCTestExpectation *firstStarted = [self expectationWithDescription:@"first session started"];
+    __block NSUInteger firstToken = 0;
+    [engine startSessionWithLanguage:@"zh-Hans"
+                             asrPath:asrPath
+                             vadPath:vadPath
+                          completion:^(BOOL success, NSError *error, NSUInteger sessionToken) {
+                              XCTAssertTrue(success, @"load failed: %@", error);
+                              firstToken = sessionToken;
+                              [firstStarted fulfill];
+                          }];
+    [self waitForExpectationsWithTimeout:30.0 handler:nil];
+
+    NSMutableData *pcm = [NSMutableData dataWithLength:(NSUInteger)(30.0 * 16000.0 * sizeof(float))];
+    float *samples = (float *)pcm.mutableBytes;
+    for (NSUInteger i = 0; i < pcm.length / sizeof(float); i++) {
+        samples[i] = ((i * 1103515245u + 12345u) & 0xffff) / 32768.0f - 1.0f;
+    }
+    [engine pushBufferedPCMData:pcm sessionToken:firstToken];
+    [engine cancelSession];
+
+    XCTestExpectation *secondStarted = [self expectationWithDescription:@"second session started after cancel"];
+    __block NSUInteger secondToken = 0;
+    [engine startSessionWithLanguage:@"zh-Hans"
+                             asrPath:asrPath
+                             vadPath:vadPath
+                          completion:^(BOOL success, NSError *error, NSUInteger sessionToken) {
+                              XCTAssertTrue(success, @"second start failed: %@", error);
+                              secondToken = sessionToken;
+                              [secondStarted fulfill];
+                          }];
+    [self waitForExpectationsWithTimeout:30.0 handler:nil];
+    XCTAssertGreaterThan(secondToken, firstToken);
+
+    NSArray *events = [engine finishSessionSynchronouslyForTesting];
+    XCTAssertNotNil(events);
 }
 
 @end

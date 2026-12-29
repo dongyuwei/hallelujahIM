@@ -1,4 +1,6 @@
 #import "VoiceInputService.h"
+#import <AppKit/AppKit.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #import "PreferenceKeys.h"
@@ -28,9 +30,9 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     TinyAsrEngine *_asrEngine;
     VoiceAudioCapture *_audioCapture;
     VoiceInputPanel *_panel;
-    VoiceSessionState _state;
+    _Atomic VoiceSessionState _state;
     NSUInteger _generation;
-    NSUInteger _asrToken;
+    _Atomic NSUInteger _asrToken;
     id _client;
     NSString *_language;
     NSString *_lastInsertedContext;
@@ -140,7 +142,9 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
             return;
         }
         if (!granted) {
-            [self failWithStatus:@"Microphone permission denied (System Settings → Privacy & Security → Microphone)"];
+            NSURL *micSettings = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"];
+            [[NSWorkspace sharedWorkspace] openURL:micSettings];
+            [self failWithStatus:@"Microphone access denied — opening System Settings…"];
             return;
         }
 
@@ -161,7 +165,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                 }
                 if (!success) {
                     if (![error.domain isEqualToString:NSCocoaErrorDomain] || error.code != NSUserCancelledError) {
-                        [innerSelf failWithStatus:@"Model download failed (check network and retry)"];
+                        [innerSelf failWithStatus:@"Model download failed — tap Right Option to retry"];
                     } else {
                         [innerSelf resetToIdle];
                     }
@@ -170,7 +174,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                 if (isAuto) {
                     [innerSelf startAutoDetectionWithGeneration:gen];
                 } else {
-                    [innerSelf startSessionForLanguage:innerSelf->_language generation:gen bufferedPCM:nil];
+                    [innerSelf startSessionForLanguage:innerSelf->_language generation:gen useBufferedCapture:NO];
                 }
             }];
     }];
@@ -224,9 +228,9 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     return YES;
 }
 
-// Replays bufferedPCM (if any) before marking Recording, atomically with respect to the live mic handler's
-// dispatch order onto TinyAsrEngine's serial queue.
-- (void)startSessionForLanguage:(NSString *)language generation:(NSUInteger)gen bufferedPCM:(NSData *)bufferedPCM {
+// For auto detection (useBufferedCapture = YES), the mic is already running: snapshots _detectBuffer under the same
+// lock that stops further buffering and dispatches the replay onto TinyAsrEngine's serial queue before live pushes.
+- (void)startSessionForLanguage:(NSString *)language generation:(NSUInteger)gen useBufferedCapture:(BOOL)useBufferedCapture {
     NSString *modelFile = HIMVoiceModelFileNameForLanguage(language);
     NSString *asrPath = [_modelManager installedPathForModelFile:modelFile];
     NSString *vadPath = [_modelManager installedPathForModelFile:HIMVoiceVADModelFileName];
@@ -235,7 +239,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
         return;
     }
 
-    if (bufferedPCM == nil) {
+    if (!useBufferedCapture) {
         [self refreshHUDStatus:@"Loading speech model…" progress:nil];
     }
 
@@ -248,8 +252,8 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
                                   if (!strongSelf) {
                                       return;
                                   }
-                                  if (!strongSelf || strongSelf->_generation != gen || strongSelf->_state != VoiceSessionStatePreparing) {
-                                      if (strongSelf && strongSelf->_asrToken == 0) {
+                                  if (strongSelf->_generation != gen || strongSelf->_state != VoiceSessionStatePreparing) {
+                                      if (strongSelf->_asrToken == 0) {
                                           [strongSelf->_asrEngine cancelSession];
                                       }
                                       return;
@@ -261,19 +265,22 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 
                                   strongSelf->_language = [language copy];
                                   strongSelf->_asrToken = sessionToken;
-                                  if (bufferedPCM != nil) {
+                                  if (useBufferedCapture) {
                                       @synchronized(strongSelf) {
-                                          if (bufferedPCM.length > 0) {
-                                              [strongSelf->_asrEngine pushBufferedPCMData:bufferedPCM sessionToken:sessionToken];
-                                          }
+                                          NSData *bufferedToReplay = strongSelf->_detectBuffer;
                                           strongSelf->_detectBuffer = nil;
+                                          if (bufferedToReplay.length > 0) {
+                                              [strongSelf->_asrEngine pushBufferedPCMData:bufferedToReplay sessionToken:sessionToken];
+                                          }
                                           strongSelf->_state = VoiceSessionStateRecording;
                                       }
                                       [strongSelf refreshHUDStatus:[strongSelf listeningStatus] progress:nil];
                                   } else {
-                                      strongSelf->_detectBuffer = nil;
-                                      if ([strongSelf startUnifiedAudioCaptureWithGeneration:gen]) {
+                                      @synchronized(strongSelf) {
+                                          strongSelf->_detectBuffer = nil;
                                           strongSelf->_state = VoiceSessionStateRecording;
+                                      }
+                                      if ([strongSelf startUnifiedAudioCaptureWithGeneration:gen]) {
                                           [strongSelf refreshHUDStatus:[strongSelf listeningStatus] progress:nil];
                                       }
                                   }
@@ -390,15 +397,11 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
             }
             if (!success) {
                 if (![error.domain isEqualToString:NSCocoaErrorDomain] || error.code != NSUserCancelledError) {
-                    [innerSelf failWithStatus:@"Model download failed (check network and retry)"];
+                    [innerSelf failWithStatus:@"Model download failed — tap Right Option to retry"];
                 }
                 return;
             }
-            NSData *buffered = nil;
-            @synchronized(innerSelf) {
-                buffered = [innerSelf->_detectBuffer copy];
-            }
-            [innerSelf startSessionForLanguage:innerSelf->_language generation:gen bufferedPCM:buffered];
+            [innerSelf startSessionForLanguage:innerSelf->_language generation:gen useBufferedCapture:YES];
         }];
 }
 

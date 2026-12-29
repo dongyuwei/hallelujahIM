@@ -30,7 +30,6 @@ static const CGFloat kMaxTableHeight = 160;
     InputServices *_services;
     NSButton *_enableVoiceCheckbox;
     NSPopUpButton *_voiceLanguagePopup;
-    NSPopUpButton *_voiceSourcePopup;
     NSTextField *_voiceModelStatusLabel;
     NSProgressIndicator *_voiceDownloadProgress;
     NSButton *_voiceDownloadButton;
@@ -92,7 +91,7 @@ static const CGFloat kMaxTableHeight = 160;
     self = [super initWithWindow:nil];
     if (self) {
         _services = services;
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 745)
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 713)
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
@@ -184,18 +183,6 @@ static const CGFloat kMaxTableHeight = 160;
     _voiceLanguagePopup.target = self;
     _voiceLanguagePopup.action = @selector(chooseVoiceLanguage:);
 
-    _voiceSourcePopup = [[NSPopUpButton alloc] init];
-    for (NSDictionary *entry in @[
-             @{@"title" : @"Auto (fastest mirror)", @"code" : HIMVoiceDownloadSourceAuto},
-             @{@"title" : @"HF mirror (hf-mirror.com) first", @"code" : HIMVoiceDownloadSourceMirror},
-             @{@"title" : @"GitHub first", @"code" : HIMVoiceDownloadSourceGitHub}
-         ]) {
-        [_voiceSourcePopup addItemWithTitle:entry[@"title"]];
-        _voiceSourcePopup.lastItem.representedObject = entry[@"code"];
-    }
-    _voiceSourcePopup.target = self;
-    _voiceSourcePopup.action = @selector(chooseVoiceSource:);
-
     NSView *voiceLanguageRow = [self formRowWithControl:_voiceLanguagePopup label:@"Voice language"];
     _voiceModelStatusLabel = [NSTextField wrappingLabelWithString:@""];
     _voiceModelStatusLabel.font = [NSFont systemFontOfSize:11];
@@ -214,8 +201,6 @@ static const CGFloat kMaxTableHeight = 160;
     NSStackView *voiceButtonsRow = [NSStackView stackViewWithViews:@[ _voiceDownloadButton, _voiceCancelDownloadButton ]];
     voiceButtonsRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     voiceButtonsRow.spacing = 8;
-
-    NSView *voiceSourceRow = [self formRowWithControl:_voiceSourcePopup label:@"Model download source"];
 
     _autoCandidate1Popup = [[NSPopUpButton alloc] init];
     _autoCandidate2Popup = [[NSPopUpButton alloc] init];
@@ -257,7 +242,6 @@ static const CGFloat kMaxTableHeight = 160;
         _voiceModelStatusLabel,
         _voiceDownloadProgress,
         voiceButtonsRow,
-        voiceSourceRow,
         _autoCandidateHintLabel,
         _autoCandidate1Row,
         _autoCandidate2Row,
@@ -273,7 +257,6 @@ static const CGFloat kMaxTableHeight = 160;
     [stack setCustomSpacing:4 afterView:prefsHeader];
     [stack setCustomSpacing:24 afterView:positionRow];
     [stack setCustomSpacing:4 afterView:voiceHeader];
-    [stack setCustomSpacing:8 afterView:voiceSourceRow];
     [stack setCustomSpacing:4 afterView:_autoCandidateHintLabel];
     [stack setCustomSpacing:4 afterView:_autoCandidate1Row];
     [stack setCustomSpacing:20 afterView:_autoCandidate2Row];
@@ -426,13 +409,6 @@ static const CGFloat kMaxTableHeight = 160;
             break;
         }
     }
-    NSString *source = [prefs stringForKey:HIMPreferenceVoiceDownloadSource] ?: HIMVoiceDownloadSourceAuto;
-    for (NSMenuItem *item in _voiceSourcePopup.itemArray) {
-        if ([item.representedObject isEqual:source]) {
-            [_voiceSourcePopup selectItem:item];
-            break;
-        }
-    }
     _voiceLanguagePopup.enabled = !_services.voiceInputService.isActive;
 
     BOOL isAutoDetect = [lang isEqualToString:HIMVoiceAutoLanguage];
@@ -444,7 +420,7 @@ static const CGFloat kMaxTableHeight = 160;
     _autoCandidate1Row.hidden = !isAutoDetect;
     _autoCandidate2Row.hidden = !isAutoDetect;
     if (self.window) {
-        CGFloat targetH = isAutoDetect ? 915.0 : 745.0;
+        CGFloat targetH = isAutoDetect ? 883.0 : 713.0;
         NSSize contentSize = self.window.contentView.frame.size;
         if (fabs(contentSize.height - targetH) > 1.0) {
             [self.window setContentSize:NSMakeSize(560, targetH)];
@@ -537,17 +513,6 @@ static const CGFloat kMaxTableHeight = 160;
     }
 }
 
-- (void)chooseVoiceSource:(NSPopUpButton *)sender {
-    NSString *code = sender.selectedItem.representedObject;
-    if (code.length) {
-        [_services.preferences setObject:code forKey:HIMPreferenceVoiceDownloadSource];
-        if (_voiceDownloadInProgress) {
-            NSString *lang = _voiceLanguagePopup.selectedItem.representedObject ?: HIMVoiceLanguageEnglish;
-            [self startVoiceModelDownloadForLanguage:lang];
-        }
-    }
-}
-
 - (void)cancelPendingAutoDownloadAndActiveDownload {
     if (_voiceAutoDownloadDebounce) {
         dispatch_block_cancel(_voiceAutoDownloadDebounce);
@@ -627,7 +592,7 @@ static const CGFloat kMaxTableHeight = 160;
 
     __weak typeof(self) weakSelf = self;
     [mm ensureModelsForLanguage:language
-        sourcePreference:[_services.preferences stringForKey:HIMPreferenceVoiceDownloadSource]
+        sourcePreference:[_services.preferences stringForKey:HIMPreferenceVoiceDownloadSource] ?: HIMVoiceDownloadSourceAuto
         progress:^(double fraction, NSString *status) {
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || seq != self->_voiceDownloadSeq || !self->_voiceDownloadInProgress) {
@@ -645,7 +610,7 @@ static const CGFloat kMaxTableHeight = 160;
             [self reloadVoiceControls];
             if (!success && (![error.domain isEqualToString:NSCocoaErrorDomain] || error.code != NSUserCancelledError)) {
                 self->_voiceModelStatusLabel.stringValue =
-                    [NSString stringWithFormat:@"Download failed (%@). Click Download Model to retry or switch source.",
+                    [NSString stringWithFormat:@"Download failed (%@). Click Download Model to retry.",
                                                error.localizedDescription ?: @"network error"];
             }
         }];

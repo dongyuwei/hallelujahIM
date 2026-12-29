@@ -618,6 +618,10 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
                 }];
 }
 
+- (NSArray<NSNumber *> *)downloadRetryDelays {
+    return @[ @2.0, @5.0 ];
+}
+
 - (void)ensureModelFiles:(NSArray<NSString *> *)fileNames
                    label:(NSString *)label
         sourcePreference:(NSString *)sourcePreference
@@ -669,87 +673,117 @@ static NSError *HIMVoiceCancelledError(void) { return [NSError errorWithDomain:N
         BOOL cancelled = NO;
 
         NSMutableArray<NSString *> *orderedSources = [sources mutableCopy];
-        for (NSUInteger i = 0; i < missing.count && !cancelled; i++) {
-            NSString *fileName = missing[i];
-            NSString *gzName = [fileName stringByAppendingString:@".gz"];
-            BOOL fileDone = NO;
-            NSArray<NSString *> *fileSources = [orderedSources copy];
-
-            for (NSString *source in fileSources) {
-                if (atomic_load(&self->_cancelled)) {
-                    cancelled = YES;
-                    break;
+        NSArray<NSNumber *> *retryDelays = [self downloadRetryDelays];
+        for (NSUInteger attempt = 0; attempt <= retryDelays.count && !cancelled; attempt++) {
+            NSMutableArray<NSString *> *pending = [NSMutableArray array];
+            for (NSString *fileName in requested) {
+                if (![self installedPathForModelFile:fileName]) {
+                    [pending addObject:fileName];
                 }
-                NSString *partName = [NSString stringWithFormat:@"%@.%@.part", gzName, source];
-                NSString *partPath = [self->_userModelDirectory stringByAppendingPathComponent:partName];
-
-                __block double lastReportedFraction = -1;
-                NSError *dlError =
-                    [self downloadGzFileName:gzName
-                                      source:source
-                                    partPath:partPath
-                                    progress:^(double fileFraction) {
-                                        if (fileFraction - lastReportedFraction < 0.005 && fileFraction < 1.0) {
-                                            return;
-                                        }
-                                        lastReportedFraction = fileFraction;
-                                        double overall = ((double)i + fileFraction) / (double)totalFiles;
-                                        [self notifyProgress:progress
-                                                    fraction:overall
-                                                      status:[NSString stringWithFormat:@"Downloading %@ (%@) %.0f%%", labelCopy, source,
-                                                                                        fileFraction * 100.0]];
-                                    }];
-
-                if (atomic_load(&self->_cancelled)) {
-                    cancelled = YES;
-                    break;
-                }
-                if (dlError) {
-                    lastError = dlError;
-                    [orderedSources removeObject:source];
-                    [orderedSources addObject:source];
-                    continue;
-                }
-
-                [self notifyProgress:progress
-                            fraction:((double)i + 0.98) / (double)totalFiles
-                              status:[NSString stringWithFormat:@"Verifying %@…", labelCopy]];
-                NSString *tmpOut = [self->_userModelDirectory stringByAppendingPathComponent:[fileName stringByAppendingString:@".tmp"]];
-                [fm removeItemAtPath:tmpOut error:nil];
-                unsigned long long rawSize = 0;
-                NSString *sha = nil;
-                BOOL inflated = HIMInflateGz(partPath, tmpOut, &rawSize, &sha);
-                BOOL verified = inflated && rawSize == [VoiceModelManager expectedRawSizeForModelFile:fileName] &&
-                                [sha isEqualToString:[VoiceModelManager expectedSHA256ForModelFile:fileName]];
-                if (!verified) {
-                    [fm removeItemAtPath:partPath error:nil];
-                    [fm removeItemAtPath:tmpOut error:nil];
-                    lastError = HIMVoiceModelError(-13, @"Model checksum mismatch");
-                    continue;
-                }
-
-                NSString *destPath = [self->_userModelDirectory stringByAppendingPathComponent:fileName];
-                [fm removeItemAtPath:destPath error:nil];
-                NSError *moveError = nil;
-                [fm moveItemAtPath:tmpOut toPath:destPath error:&moveError];
-                if (moveError) {
-                    lastError = moveError;
-                    continue;
-                }
-                [fm removeItemAtPath:partPath error:nil];
-                for (NSString *s in sources) {
-                    NSString *otherPart =
-                        [self->_userModelDirectory stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@.part", gzName, s]];
-                    [fm removeItemAtPath:otherPart error:nil];
-                }
-                fileDone = YES;
-                [orderedSources removeObject:source];
-                [orderedSources insertObject:source atIndex:0];
+            }
+            if (pending.count == 0) {
                 break;
             }
+            if (attempt > 0) {
+                NSTimeInterval delay = MAX(0.0, retryDelays[attempt - 1].doubleValue);
+                NSUInteger doneCount = totalFiles >= pending.count ? (totalFiles - pending.count) : 0;
+                [self notifyProgress:progress
+                            fraction:((double)doneCount / (double)totalFiles)
+                              status:[NSString stringWithFormat:@"Download interrupted, retrying %@…", labelCopy]];
+                CFTimeInterval deadline = HIMVoiceMonotonicNow() + delay;
+                while (!atomic_load(&self->_cancelled) && HIMVoiceMonotonicNow() < deadline) {
+                    [NSThread sleepForTimeInterval:MIN(0.1, MAX(0.01, deadline - HIMVoiceMonotonicNow()))];
+                }
+                if (atomic_load(&self->_cancelled)) {
+                    cancelled = YES;
+                    break;
+                }
+            }
 
-            if (!fileDone && !cancelled) {
-                break;
+            for (NSUInteger i = 0; i < pending.count && !cancelled; i++) {
+                NSString *fileName = pending[i];
+                NSString *gzName = [fileName stringByAppendingString:@".gz"];
+                BOOL fileDone = NO;
+                NSArray<NSString *> *fileSources = [orderedSources copy];
+
+                for (NSString *source in fileSources) {
+                    if (atomic_load(&self->_cancelled)) {
+                        cancelled = YES;
+                        break;
+                    }
+                    NSString *partName = [NSString stringWithFormat:@"%@.%@.part", gzName, source];
+                    NSString *partPath = [self->_userModelDirectory stringByAppendingPathComponent:partName];
+
+                    __block double lastReportedFraction = -1;
+                    NSError *dlError =
+                        [self downloadGzFileName:gzName
+                                          source:source
+                                        partPath:partPath
+                                        progress:^(double fileFraction) {
+                                            if (fileFraction - lastReportedFraction < 0.005 && fileFraction < 1.0) {
+                                                return;
+                                            }
+                                            lastReportedFraction = fileFraction;
+                                            NSUInteger doneCount = totalFiles >= pending.count ? (totalFiles - pending.count) : 0;
+                                            double overall = ((double)(doneCount + i) + fileFraction) / (double)totalFiles;
+                                            [self notifyProgress:progress
+                                                        fraction:MIN(1.0, overall)
+                                                          status:[NSString stringWithFormat:@"Downloading %@ (%@) %.0f%%", labelCopy,
+                                                                                            source, fileFraction * 100.0]];
+                                        }];
+
+                    if (atomic_load(&self->_cancelled)) {
+                        cancelled = YES;
+                        break;
+                    }
+                    if (dlError) {
+                        lastError = dlError;
+                        [orderedSources removeObject:source];
+                        [orderedSources addObject:source];
+                        continue;
+                    }
+
+                    [self notifyProgress:progress
+                                fraction:MIN(1.0, ((double)(totalFiles - pending.count + i) + 0.98) / (double)totalFiles)
+                                  status:[NSString stringWithFormat:@"Verifying %@…", labelCopy]];
+                    NSString *tmpOut =
+                        [self->_userModelDirectory stringByAppendingPathComponent:[fileName stringByAppendingString:@".tmp"]];
+                    [fm removeItemAtPath:tmpOut error:nil];
+                    unsigned long long rawSize = 0;
+                    NSString *sha = nil;
+                    BOOL inflated = HIMInflateGz(partPath, tmpOut, &rawSize, &sha);
+                    BOOL verified = inflated && rawSize == [VoiceModelManager expectedRawSizeForModelFile:fileName] &&
+                                    [sha isEqualToString:[VoiceModelManager expectedSHA256ForModelFile:fileName]];
+                    if (!verified) {
+                        [fm removeItemAtPath:partPath error:nil];
+                        [fm removeItemAtPath:tmpOut error:nil];
+                        lastError = HIMVoiceModelError(-13, @"Model checksum mismatch");
+                        continue;
+                    }
+
+                    NSString *destPath = [self->_userModelDirectory stringByAppendingPathComponent:fileName];
+                    [fm removeItemAtPath:destPath error:nil];
+                    NSError *moveError = nil;
+                    [fm moveItemAtPath:tmpOut toPath:destPath error:&moveError];
+                    if (moveError) {
+                        lastError = moveError;
+                        continue;
+                    }
+                    [fm removeItemAtPath:partPath error:nil];
+                    for (NSString *s in sources) {
+                        NSString *otherPart =
+                            [self->_userModelDirectory stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@.part", gzName, s]];
+                        [fm removeItemAtPath:otherPart error:nil];
+                    }
+                    fileDone = YES;
+                    [orderedSources removeObject:source];
+                    [orderedSources insertObject:source atIndex:0];
+                    break;
+                }
+
+                if (!fileDone && !cancelled) {
+                    break;
+                }
             }
         }
 

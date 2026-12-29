@@ -2,6 +2,7 @@
 
 #include "tinyasr.h"
 #include "tinylid.h"
+#include <stdatomic.h>
 #include <sys/sysctl.h>
 #include <time.h>
 
@@ -67,6 +68,7 @@ static NSError *HIMTinyAsrError(NSString *reason) {
     NSString *_activeModelPath;
     NSUInteger _activeToken;
     NSUInteger _nextToken;
+    atomic_uint_fast64_t _cancelGeneration;
     TinylidModel *_lidModel;
     NSString *_lidModelPath;
 }
@@ -79,6 +81,7 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         _modelsByPath = [NSMutableDictionary dictionary];
         _modelLRU = [NSMutableArray array];
         _nextToken = 1;
+        atomic_init(&_cancelGeneration, 0);
         if (!gTinyAsrGCDQueue) {
             gTinyAsrGCDQueue =
                 dispatch_queue_create("com.hallelujah.tinyasr.parallel",
@@ -128,6 +131,7 @@ static NSError *HIMTinyAsrError(NSString *reason) {
                          asrPath:(NSString *)asrPath
                          vadPath:(NSString *)vadPath
                       completion:(void (^)(BOOL success, NSError *_Nullable error, NSUInteger sessionToken))completion {
+    atomic_fetch_add_explicit(&_cancelGeneration, 1, memory_order_relaxed);
     dispatch_async(_queue, ^{
         if (self->_session) {
             tinyasr_session_free(self->_session);
@@ -171,6 +175,8 @@ static NSError *HIMTinyAsrError(NSString *reason) {
     if (pcmData.length == 0 || sessionToken == 0) {
         return;
     }
+    // Captured before enqueueing so a cancel racing with dispatch aborts the replay too.
+    uint_fast64_t cancelGeneration = atomic_load_explicit(&_cancelGeneration, memory_order_relaxed);
     dispatch_async(_queue, ^{
         if (!self->_session || !HIMSessionTokenMatches(sessionToken, self->_activeToken)) {
             return;
@@ -179,6 +185,10 @@ static NSError *HIMTinyAsrError(NSString *reason) {
         NSUInteger totalFloats = pcmData.length / sizeof(float);
         const NSUInteger chunkFloats = 32000; // 2 seconds per call
         for (NSUInteger offset = 0; offset < totalFloats && self->_session; offset += chunkFloats) {
+            if (self->_activeToken != sessionToken ||
+                atomic_load_explicit(&self->_cancelGeneration, memory_order_relaxed) != cancelGeneration) {
+                break;
+            }
             NSUInteger n = MIN(chunkFloats, totalFloats - offset);
             const char *json = tinyasr_session_push(self->_session, base + offset, n);
             NSArray<NSDictionary *> *events = HIMParsedEvents(json);
@@ -221,6 +231,7 @@ static NSError *HIMTinyAsrError(NSString *reason) {
 }
 
 - (void)cancelSession {
+    atomic_fetch_add_explicit(&_cancelGeneration, 1, memory_order_relaxed);
     dispatch_async(_queue, ^{
         self->_activeToken = 0;
         if (self->_session) {
