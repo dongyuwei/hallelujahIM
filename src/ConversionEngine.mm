@@ -441,7 +441,7 @@ static NSDictionary *deserializeJSON(NSString *path) {
 }
 
 // Stored pinyin rows are pre-capped at kMaxCandidates by build-sqlite.py.
-- (NSArray<NSString *> *)pinyinWordsForInput:(NSString *)pinyin {
+- (NSArray<NSString *> *)pinyinWordsForKey:(NSString *)pinyin {
     if (!_dbQueue || pinyin.length == 0) {
         return @[];
     }
@@ -457,6 +457,20 @@ static NSDictionary *deserializeJSON(NSString *path) {
         [rs close];
     }];
     return words;
+}
+
+- (NSArray<NSString *> *)pinyinWordsForInput:(NSString *)pinyin {
+    NSArray<NSString *> *words = [self pinyinWordsForKey:pinyin];
+    if (words.count > 0) {
+        return words;
+    }
+
+    // CC-CEDICT writes ü as u:. Try aliases only after an exact miss: sanyue is san + yue.
+    NSString *key = [pinyin stringByReplacingOccurrencesOfString:@"([nl])(?:[vü]|y?u(?=e))"
+                                                      withString:@"$1u:"
+                                                         options:NSRegularExpressionSearch
+                                                           range:NSMakeRange(0, pinyin.length)];
+    return [key isEqualToString:pinyin] ? words : [self pinyinWordsForKey:key];
 }
 
 - (NSArray *)getCandidates:(NSString *)originalInput {
