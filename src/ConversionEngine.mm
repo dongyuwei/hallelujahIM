@@ -465,12 +465,20 @@ static NSDictionary *deserializeJSON(NSString *path) {
         return words;
     }
 
-    // CC-CEDICT writes ü as u:. Try aliases only after an exact miss: sanyue is san + yue.
-    NSString *key = [pinyin stringByReplacingOccurrencesOfString:@"([nl])(?:[vü]|y?u(?=e))"
-                                                      withString:@"$1u:"
-                                                         options:NSRegularExpressionSearch
-                                                           range:NSMakeRange(0, pinyin.length)];
-    return [key isEqualToString:pinyin] ? words : [self pinyinWordsForKey:key];
+    // Try explicit ü spellings before interpreting ue/yue: dianyuelv is dian + yue + lü.
+    NSMutableString *key = [pinyin mutableCopy];
+    for (NSString *pattern in @[ @"([nl])[vü]", @"([nl])y?u(?=e)" ]) {
+        if ([key replaceOccurrencesOfString:pattern
+                                 withString:@"$1u:"
+                                    options:NSRegularExpressionSearch
+                                      range:NSMakeRange(0, key.length)]) {
+            words = [self pinyinWordsForKey:key];
+            if (words.count > 0) {
+                break;
+            }
+        }
+    }
+    return words;
 }
 
 - (NSArray *)getCandidates:(NSString *)originalInput {

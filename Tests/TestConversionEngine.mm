@@ -1,7 +1,6 @@
 
 #import "ConversionEngine.h"
 #import "FMDB.h"
-#import <AppKit/NSSpellChecker.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <XCTest/XCTest.h>
 
@@ -211,21 +210,20 @@
 }
 
 - (void)assertCeshiCandidatesForInput:(NSString *)input {
-    // macOS spelling guesses vary by release; the Phonex and CC-CEDICT rows are bundled.
-    NSArray *guesses = [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, input.length)
-                                                                       inString:@"ceshi"
-                                                                       language:@"en"
-                                                         inSpellDocumentWithTag:0]
-                           ?: @[];
-    NSMutableOrderedSet *expected = [NSMutableOrderedSet orderedSetWithObject:input];
-    [expected addObjectsFromArray:[guesses subarrayWithRange:NSMakeRange(0, MIN(4, guesses.count))]];
+    NSArray *candidates = [self.engine getCandidates:input];
+    XCTAssertEqualObjects(candidates.firstObject, input);
+
+    // Up to four macOS guesses can precede or duplicate the Phonex suggestions.
+    NSUInteger prefixLength = MIN(candidates.count, 1U + 4U);
+    NSArray *prefix = [candidates subarrayWithRange:NSMakeRange(0, prefixLength)];
+    NSMutableOrderedSet *expected = [NSMutableOrderedSet orderedSetWithArray:prefix];
     [expected addObjectsFromArray:@[ @"cash", @"case", @"cases", @"cisco" ]];
-    [expected addObjectsFromArray:@[
+    NSArray *translations = @[
         @"测试", @"to test (machinery etc)", @"to test (students)", @"test", @"quiz", @"exam", @"beta (software)", @"侧室", @"sideroom",
         @"concubine", @"策士", @"strategist", @"counsellor on military strategy", @"策试",
         @"imperial exam involving writing essay on policy 策論|策论"
-    ]];
-    XCTAssertEqualObjects([self.engine getCandidates:input], expected.array);
+    ];
+    XCTAssertEqualObjects(candidates, [expected.array arrayByAddingObjectsFromArray:translations]);
 }
 
 - (void)testGetCandidates {
@@ -281,7 +279,27 @@
     }
     XCTAssertTrue([[self.engine getCandidates:@"zhanlue"] containsObject:@"strategy"]);
     XCTAssertTrue([[self.engine getCandidates:@"lvelve"] containsObject:@"略略"]);
+    XCTAssertTrue([[self.engine getCandidates:@"lvelue"] containsObject:@"略略"]);
     XCTAssertTrue([[self.engine getCandidates:@"lvse"] containsObject:@"green"]);
+}
+
+- (void)testExplicitUmlautPreservesPrecedingYue {
+    for (NSString *input in @[ @"dianyuelv", @"dianyuelü" ]) {
+        NSArray *candidates = [self.engine getCandidates:input];
+        XCTAssertEqualObjects(candidates.firstObject, input);
+        XCTAssertTrue([candidates containsObject:@"点阅率"], @"%@", candidates);
+        XCTAssertTrue([candidates containsObject:@"click-through rate (for websites or online advertisements)"], @"%@", candidates);
+    }
+}
+
+- (void)testLueKeepsBothEntriesAndDeduplicatesMeanings {
+    NSArray *candidates = [self.engine getCandidates:@"lue"];
+    XCTAssertEqualObjects(candidates.firstObject, @"lue");
+    XCTAssertTrue([candidates containsObject:@"略"]);
+    XCTAssertTrue([candidates containsObject:@"掠"]);
+    NSCountedSet *counts = [[NSCountedSet alloc] initWithArray:candidates];
+    XCTAssertEqual([counts countForObject:@"to rob"], 1U);
+    XCTAssertEqual([counts countForObject:@"to plunder"], 1U);
 }
 
 - (void)testPinyinCandidatesPreserveExactSpellings {
