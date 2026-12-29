@@ -419,15 +419,28 @@ static NSDictionary *deserializeJSON(NSString *path) {
     return result;
 }
 
+- (NSArray<NSString *> *)spellCheckerGuessesForInput:(NSString *)buffer {
+    return [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, buffer.length)
+                                                           inString:buffer
+                                                           language:@"en"
+                                             inSpellDocumentWithTag:0]
+               ?: @[];
+}
+
+- (NSString *)spellCheckerCorrectionForInput:(NSString *)buffer {
+    return [[NSSpellChecker sharedSpellChecker] correctionForWordRange:NSMakeRange(0, buffer.length)
+                                                              inString:buffer
+                                                              language:@"en"
+                                                inSpellDocumentWithTag:0];
+}
+
 - (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer {
-    if (buffer.length == 0) {
+    if (!buffer.length)
         return @[];
-    }
-    NSArray *result = [[NSSpellChecker sharedSpellChecker] guessesForWordRange:NSMakeRange(0, buffer.length)
-                                                                      inString:buffer
-                                                                      language:@"en"
-                                                        inSpellDocumentWithTag:0]
-                          ?: @[];
+    return [self mergeGuesses:[self spellCheckerGuessesForInput:buffer] forInput:buffer];
+}
+
+- (NSArray *)mergeGuesses:(NSArray *)result forInput:(NSString *)buffer {
     NSArray *phonexWords = [self phonexWordsForInput:buffer];
     if (phonexWords.count > 0) {
         NSMutableArray *merged = [NSMutableArray arrayWithArray:[self subarray:result limit:4]];
@@ -482,6 +495,22 @@ static NSDictionary *deserializeJSON(NSString *path) {
     return words;
 }
 
+- (NSString *)sentenceSpellingForInput:(NSString *)input
+                            candidates:(NSArray<NSString *> *)candidates
+                       checkCorrection:(BOOL)checkCorrection {
+    for (NSString *candidate in candidates) {
+        if (candidate.length == input.length && ![candidate isEqualToString:input] && [candidate.lowercaseString isEqualToString:input])
+            return candidate;
+    }
+    // Prefix completions bypass spell checking. Accept only changes of case.
+    if (checkCorrection && input.length >= 3) {
+        NSString *correction = [self spellCheckerCorrectionForInput:input];
+        if (![correction isEqualToString:input] && [correction.lowercaseString isEqualToString:input])
+            return correction;
+    }
+    return HIMUppercaseInitial(input);
+}
+
 - (NSArray *)getCandidates:(NSString *)originalInput {
     return [self getCandidates:originalInput capitalizeInitial:NO];
 }
@@ -491,25 +520,30 @@ static NSDictionary *deserializeJSON(NSString *path) {
         return @[];
 
     NSString *buffer = originalInput.lowercaseString;
-    NSArray<NSString *> *words = [self wordsStartsWith:buffer];
-    if (!words.count)
-        words = [self getSuggestionOfSpellChecker:buffer];
-
-    // Only infer case for lowercase English input. Keep the original keystrokes intact for edits.
     BOOL capitalize = capitalizeInitial && [originalInput isEqualToString:buffer];
-    NSString *typed = capitalize ? HIMUppercaseInitial(buffer) : [originalInput copy];
+    NSArray<NSString *> *words = [self wordsStartsWith:buffer];
+    NSArray<NSString *> *spellings = words;
+    BOOL hasPrefixMatches = words.count > 0;
+    if (!hasPrefixMatches) {
+        if (capitalize) {
+            // Keep all guesses for casing, even when the phonex merge truncates the list.
+            spellings = [self spellCheckerGuessesForInput:buffer];
+            words = [self mergeGuesses:spellings forInput:buffer];
+        } else {
+            // Preserve the existing spell-checker/Phonex fallback when not auto-capitalizing.
+            words = [self getSuggestionOfSpellChecker:buffer];
+        }
+    }
+    NSString *typed =
+        capitalize ? [self sentenceSpellingForInput:buffer candidates:spellings checkCorrection:hasPrefixMatches] : [originalInput copy];
     NSMutableArray<NSString *> *result = [NSMutableArray arrayWithObject:typed];
     NSString *substitution = self.substitutions[buffer];
     NSArray *pinyin = [self pinyinWordsForInput:buffer];
     if (capitalize) {
         for (NSString *word in words) {
             NSString *lower = word.lowercaseString;
-            if ([lower isEqualToString:buffer]) {
-                // Prefer an exact mixed-case spelling supplied by the dictionary or spell checker.
-                if (![word isEqualToString:lower])
-                    result[0] = word;
+            if ([lower isEqualToString:buffer])
                 continue;
-            }
             [result addObject:[word isEqualToString:lower] ? HIMUppercaseInitial(word) : word];
         }
         [result addObjectsFromArray:pinyin];

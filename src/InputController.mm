@@ -12,9 +12,9 @@
 #import "PreferencesWindowController.h"
 #import "RimeEngine.h"
 #import "RimeKeymap.h"
+#import "SentenceCapitalization.h"
 #import "VoiceInputService.h"
 #import "VoiceInputSupport.h"
-#import "SentenceCapitalization.h"
 
 typedef NSInteger KeyCode;
 static const KeyCode KEY_RETURN = 36, KEY_SPACE = 49, KEY_DELETE = 51, KEY_ESC = 53, KEY_ARROW_DOWN = 125, KEY_ARROW_UP = 126,

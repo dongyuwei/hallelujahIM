@@ -19,15 +19,28 @@
 
 // Stable spellings independent of the system spell checker's language and version.
 @interface SpellingTestEngine : ConversionEngine
+@property(nonatomic, copy) NSArray<NSString *> *prefixes;
+@property(nonatomic, copy) NSArray<NSString *> *guesses;
+@property(nonatomic, copy) NSString *correction;
+@property(nonatomic) NSUInteger correctionQueries;
 @end
 
 @implementation SpellingTestEngine
 - (NSMutableArray *)wordsStartsWith:(NSString *)prefix {
-    return [NSMutableArray array];
+    return [self.prefixes mutableCopy] ?: [NSMutableArray array];
 }
 
-- (NSArray *)getSuggestionOfSpellChecker:(NSString *)buffer {
-    return @[ @"iPhone", @"iPad", @"macOS", @"awesome", @"Awesome" ];
+- (NSArray *)spellCheckerGuessesForInput:(NSString *)buffer {
+    return self.guesses ?: @[ @"iPhone", @"iPad", @"macOS", @"awesome", @"Awesome" ];
+}
+
+- (NSString *)spellCheckerCorrectionForInput:(NSString *)buffer {
+    self.correctionQueries++;
+    return self.correction;
+}
+
+- (NSArray *)phonexWordsForInput:(NSString *)input {
+    return self.guesses ? @[ @"makes" ] : @[];
 }
 @end
 
@@ -301,6 +314,33 @@
     XCTAssertEqualObjects(candidates, (@[ @"Iphnoe", @"iPhone", @"iPad", @"macOS", @"Awesome" ]));
     XCTAssertEqualObjects([engine getCandidates:@"iphone" capitalizeInitial:YES].firstObject, @"iPhone");
     XCTAssertEqualObjects([engine getCandidates:@"IPhone" capitalizeInitial:YES].firstObject, @"IPhone");
+    [engine waitForPreparedData];
+}
+
+- (void)testSentenceCapitalizationChecksCaseBeforeTruncatingSuggestions {
+    SpellingTestEngine *engine = [[SpellingTestEngine alloc] initWithSupportDirectory:self.supportDir
+                                                                               bundle:[NSBundle bundleForClass:[self class]]];
+    engine.guesses = @[ @"Marcos", @"tacos", @"camos", @"mamos", @"macOS" ];
+    XCTAssertFalse([[engine getSuggestionOfSpellChecker:@"macos"] containsObject:@"macOS"]);
+    XCTAssertEqualObjects([engine getCandidates:@"macos" capitalizeInitial:YES].firstObject, @"macOS");
+    XCTAssertEqualObjects([engine getCandidates:@"macos"].firstObject, @"macos");
+    XCTAssertEqual(engine.correctionQueries, 0U);
+    [engine waitForPreparedData];
+}
+
+- (void)testSentenceCapitalizationChecksCaseDespitePrefixMatches {
+    SpellingTestEngine *engine = [[SpellingTestEngine alloc] initWithSupportDirectory:self.supportDir
+                                                                               bundle:[NSBundle bundleForClass:[self class]]];
+    engine.prefixes = @[ @"ipaddress" ];
+    engine.correction = @"iPad";
+    XCTAssertEqualObjects([engine getCandidates:@"ipad" capitalizeInitial:YES], (@[ @"iPad", @"Ipaddress" ]));
+    XCTAssertEqualObjects([engine getCandidates:@"ipad"].firstObject, @"ipad");
+    XCTAssertEqualObjects([engine getCandidates:@"IPad" capitalizeInitial:YES].firstObject, @"IPad");
+    XCTAssertEqual(engine.correctionQueries, 1U);
+    engine.correction = @"iPod";
+    XCTAssertEqualObjects([engine getCandidates:@"ipad" capitalizeInitial:YES].firstObject, @"Ipad");
+    engine.correction = nil;
+    XCTAssertEqualObjects([engine getCandidates:@"ipad" capitalizeInitial:YES].firstObject, @"Ipad");
     [engine waitForPreparedData];
 }
 
