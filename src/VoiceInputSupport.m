@@ -1,6 +1,7 @@
 #import "VoiceInputSupport.h"
 
 #import "VoiceLanguageCatalog.h"
+#include <math.h>
 
 NSString *const HIMVoiceLanguageZhHans = @"zh-Hans";
 NSString *const HIMVoiceLanguageZhHant = @"zh-Hant";
@@ -96,3 +97,16 @@ NSString *HIMJoinVoiceWordsContinuing(NSArray<NSDictionary *> *words, NSString *
 }
 
 NSString *HIMJoinVoiceTexts(NSString *left, NSString *right) { return HIMConcatPiece(left ?: @"", right ?: @"", NO); }
+
+CGFloat HIMVoiceTranscriptTailOffset(CGFloat textWidth, CGFloat viewportWidth) { return -MAX(0, textWidth - viewportWidth); }
+
+CGFloat HIMVoiceWaveformBarHeight(float normalizedLevel, CGFloat minHeight, CGFloat maxHeight) {
+    const float silenceThreshold = 0.045f;
+    CGFloat level = MIN(1.0, MAX(0.0, normalizedLevel));
+    if (level <= silenceThreshold) {
+        return minHeight;
+    }
+    CGFloat effective = (level - silenceThreshold) / (1.0 - silenceThreshold);
+    CGFloat gain = MIN(1.0, pow(effective, 0.95) * 0.85);
+    return MIN(maxHeight, MAX(minHeight, minHeight + gain * (maxHeight - minHeight)));
+}

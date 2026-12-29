@@ -5,10 +5,12 @@
 #import "PreferencesWindowController.h"
 #import "RimeEngine.h"
 #import "TinyAsrEngine.h"
+#import "VoiceInputPanel.h"
 #import "VoiceInputService.h"
 #import "VoiceInputSupport.h"
 #import "VoiceLanguageCatalog.h"
 #import "VoiceModelManager.h"
+#import "VoiceSoundFeedback.h"
 #import <XCTest/XCTest.h>
 
 static NSString *HIMRepoRootFromTestFile(void) {
@@ -508,6 +510,87 @@ static void HIMWriteSparseFileAtSize(NSString *path, NSUInteger size) {
     [wc performSelector:NSSelectorFromString(@"chooseAutoCandidate2:") withObject:p2];
     codes = [VoiceLanguageCatalog sanitizedAutoCandidateCodesFromCSV:[prefs stringForKey:HIMPreferenceVoiceAutoCandidates]];
     XCTAssertEqual(codes.count, (NSUInteger)1);
+}
+
+#pragma mark - Sound cues and compact voice HUD
+
+static uint16_t HIMReadUInt16LE(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t HIMReadUInt32LE(const uint8_t *p) { return (uint32_t)(p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24)); }
+
+- (void)testVoiceSoundWAVDataIsWellFormedAndAudible {
+    struct {
+        VoiceSoundCue cue;
+        NSTimeInterval expectedSeconds;
+    } cases[] = {
+        {VoiceSoundCueStart, 0.192},
+        {VoiceSoundCueStop, 0.142},
+        {VoiceSoundCueError, 0.222},
+    };
+    for (NSUInteger i = 0; i < 3; i++) {
+        NSData *wav = [VoiceSoundFeedback wavDataForCue:cases[i].cue];
+        const uint8_t *bytes = (const uint8_t *)wav.bytes;
+        XCTAssertGreaterThan(wav.length, (NSUInteger)44);
+        XCTAssertEqual(memcmp(bytes, "RIFF", 4), 0);
+        XCTAssertEqual(memcmp(bytes + 8, "WAVE", 4), 0);
+        XCTAssertEqual(HIMReadUInt16LE(bytes + 22), (uint16_t)1); // mono
+        XCTAssertEqual(HIMReadUInt32LE(bytes + 24), (uint32_t)44100);
+        XCTAssertEqual(HIMReadUInt16LE(bytes + 34), (uint16_t)16); // 16-bit PCM
+        NSTimeInterval duration = (double)(wav.length - 44) / (44100.0 * 2.0);
+        XCTAssertEqualWithAccuracy(duration, cases[i].expectedSeconds, 0.005);
+
+        int16_t peak = 0;
+        for (NSUInteger offset = 44; offset + 2 <= wav.length; offset += 2) {
+            int16_t sample = (int16_t)HIMReadUInt16LE(bytes + offset);
+            int16_t absSample = (sample < 0) ? (int16_t)(-sample) : sample;
+            if (absSample > peak) {
+                peak = absSample;
+            }
+        }
+        XCTAssertGreaterThan(peak, 5000);
+        XCTAssertLessThan(peak, 14000);
+    }
+}
+
+- (void)testVoiceWaveformAndTailFollowHelpers {
+    XCTAssertEqualWithAccuracy(HIMVoiceTranscriptTailOffset(100, 200), 0, 0.001);
+    XCTAssertEqualWithAccuracy(HIMVoiceTranscriptTailOffset(260, 200), -60, 0.001);
+
+    XCTAssertEqualWithAccuracy(HIMVoiceWaveformBarHeight(0.0f, 2.5, 20.0), 2.5, 0.001);
+    XCTAssertEqualWithAccuracy(HIMVoiceWaveformBarHeight(0.04f, 2.5, 20.0), 2.5, 0.001);
+    CGFloat mid = HIMVoiceWaveformBarHeight(0.8f, 2.5, 20.0);
+    XCTAssertGreaterThan(mid, 10.0);
+    XCTAssertLessThanOrEqual(mid, 20.0);
+
+    NSUserDefaults *defaults =
+        [[NSUserDefaults alloc] initWithSuiteName:[@"voice-sound-" stringByAppendingString:[NSUUID UUID].UUIDString]];
+    HIMRegisterDefaultPreferences(defaults);
+    XCTAssertTrue([defaults boolForKey:HIMPreferenceVoiceSoundEnabled]);
+}
+
+- (void)testCompactVoicePanelLayoutStatesWithoutOrderingOnScreen {
+    VoiceInputPanel *panel = [[VoiceInputPanel alloc] init];
+    NSView *content = [panel valueForKey:@"content"];
+    NSPanel *window = [panel valueForKey:@"panel"];
+
+    [panel updateWithStatus:@"Listening… (English)" committedPreview:@"你好世界" partialText:@"hello" progress:nil level:0.8];
+    XCTAssertEqualWithAccuracy(content.frame.size.width, 330.0, 0.5);
+    XCTAssertEqualWithAccuracy(content.frame.size.height, 36.0, 0.5);
+    XCTAssertTrue(window.ignoresMouseEvents); // Right Option / Esc only, never steal clicks
+
+    // level < 0 from text-only refreshes must keep the last measured mic level.
+    [panel updateWithStatus:@"Listening… (English)" committedPreview:@"你好世界" partialText:@"hello world" progress:nil level:-1];
+    id waveform = [panel valueForKey:@"waveform"];
+    XCTAssertEqualWithAccuracy([[waveform valueForKey:@"level"] floatValue], 0.8, 0.001);
+
+    [panel updateWithStatus:@"Downloading model 42%" committedPreview:@"" partialText:@"" progress:@0.42 level:0];
+    XCTAssertEqualWithAccuracy(content.frame.size.height, 36.0, 0.5);
+    XCTAssertTrue(window.ignoresMouseEvents);
+
+    [panel updateWithStatus:@"Model download failed — tap Right Option to retry" committedPreview:@"" partialText:@"" progress:nil level:0];
+    XCTAssertEqualWithAccuracy(content.frame.size.height, 36.0, 0.5);
+    XCTAssertGreaterThan(content.frame.size.width, 200.0);
+    XCTAssertTrue(window.ignoresMouseEvents);
+    [panel performSelector:@selector(hide)];
 }
 
 #pragma mark - Hidden download source, download retry, replay cancellation

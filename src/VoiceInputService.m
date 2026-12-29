@@ -10,6 +10,7 @@
 #import "VoiceInputSupport.h"
 #import "VoiceLanguageCatalog.h"
 #import "VoiceModelManager.h"
+#import "VoiceSoundFeedback.h"
 
 typedef NS_ENUM(NSInteger, VoiceSessionState) {
     VoiceSessionStateIdle = 0,
@@ -30,6 +31,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     TinyAsrEngine *_asrEngine;
     VoiceAudioCapture *_audioCapture;
     VoiceInputPanel *_panel;
+    VoiceSoundFeedback *_soundFeedback;
     _Atomic VoiceSessionState _state;
     NSUInteger _generation;
     _Atomic NSUInteger _asrToken;
@@ -66,6 +68,8 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
         _lastInsertedContext = @"";
         _panel = [[VoiceInputPanel alloc] init];
         _audioCapture = [[VoiceAudioCapture alloc] init];
+        _soundFeedback = [[VoiceSoundFeedback alloc] initWithDefaults:preferences];
+        [_soundFeedback warmUp];
 
         __weak typeof(self) weakSelf = self;
         _asrEngine.onEvents = ^(NSArray<NSDictionary *> *events, NSUInteger token) {
@@ -148,6 +152,8 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
             return;
         }
 
+        // Play the start chime during model loading so it finishes as microphone capture opens.
+        [self->_soundFeedback playStart];
         BOOL isAuto = [self->_language isEqualToString:HIMVoiceAutoLanguage];
         [self refreshHUDStatus:(isAuto ? @"Loading language detector…" : @"Loading model…") progress:nil];
         [self->_modelManager ensureModelsForLanguage:self->_language
@@ -417,6 +423,8 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     }
     _state = VoiceSessionStateFinishing;
     [_audioCapture stop];
+    // Microphone is stopped first so the stop chime is never recorded into the session.
+    [_soundFeedback playStop];
     [self refreshHUDStatus:@"Finishing…" progress:nil];
 
     NSUInteger token = _asrToken;
@@ -461,7 +469,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
     }
     [_audioCapture stop];
     [_asrEngine cancelSession];
-    [_panel hide];
+    [_soundFeedback playError];
     [_panel showNearClient:_client];
     [_panel updateWithStatus:status committedPreview:@"" partialText:@"" progress:nil level:0];
 
@@ -529,7 +537,7 @@ static CFTimeInterval HIMVoiceMonotonicNow(void) {
 
 - (void)refreshHUDStatus:(NSString *)status progress:(NSNumber *)progressFraction withLevel:(float)level {
     if (level < 0) {
-        [_panel updateWithStatus:status committedPreview:_previewBuffer partialText:_partialText progress:progressFraction level:0.0];
+        [_panel updateWithStatus:status committedPreview:_previewBuffer partialText:_partialText progress:progressFraction level:-1];
         return;
     }
     [_panel updateWithStatus:status committedPreview:_previewBuffer partialText:_partialText progress:progressFraction level:level];

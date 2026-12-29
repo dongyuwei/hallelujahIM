@@ -13,6 +13,8 @@ NSString *HIMVoiceModelFileNameForLanguage(NSString *language);
 NSString *HIMJoinVoiceWords(NSArray<NSDictionary *> *words);
 NSString *HIMJoinVoiceWordsContinuing(NSArray<NSDictionary *> *words, NSString *previousTail);
 NSString *HIMJoinVoiceTexts(NSString *left, NSString *right);
+CGFloat HIMVoiceTranscriptTailOffset(CGFloat textWidth, CGFloat viewportWidth);
+CGFloat HIMVoiceWaveformBarHeight(float normalizedLevel, CGFloat minHeight, CGFloat maxHeight);
 
 #ifdef __cplusplus
 }

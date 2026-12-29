@@ -11,6 +11,7 @@ FOUNDATION_EXPORT NSString *const HIMPreferenceEnableVoiceInput;
 FOUNDATION_EXPORT NSString *const HIMPreferenceVoiceLanguage;
 FOUNDATION_EXPORT NSString *const HIMPreferenceVoiceDownloadSource;
 FOUNDATION_EXPORT NSString *const HIMPreferenceVoiceAutoCandidates;
+FOUNDATION_EXPORT NSString *const HIMPreferenceVoiceSoundEnabled;
 
 #ifdef __cplusplus
 extern "C" {

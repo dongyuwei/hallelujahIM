@@ -86,6 +86,10 @@
 		C30B00000000000000000014 /* VoiceAudioCapture.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000008 /* VoiceAudioCapture.m */; };
 		C30B00000000000000000005 /* VoiceInputPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000A /* VoiceInputPanel.m */; };
 		C30B00000000000000000015 /* VoiceInputPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000A /* VoiceInputPanel.m */; };
+		C30B00000000000000000007 /* VoiceSoundFeedback.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000012 /* VoiceSoundFeedback.m */; };
+		C30B00000000000000000017 /* VoiceSoundFeedback.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000012 /* VoiceSoundFeedback.m */; };
+		C30B00000000000000000008 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000013 /* QuartzCore.framework */; };
+		C30B00000000000000000018 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C30A00000000000000000013 /* QuartzCore.framework */; };
 		C30B00000000000000000006 /* VoiceInputService.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000C /* VoiceInputService.m */; };
 		C30B00000000000000000016 /* VoiceInputService.m in Sources */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000C /* VoiceInputService.m */; };
 		C30B00000000000000000021 /* libtinyasr.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C30A0000000000000000000D /* libtinyasr.a */; };
@@ -223,6 +227,9 @@
 		C30A00000000000000000008 /* VoiceAudioCapture.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceAudioCapture.m; path = src/VoiceAudioCapture.m; sourceTree = "<group>"; };
 		C30A00000000000000000009 /* VoiceInputPanel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceInputPanel.h; path = src/VoiceInputPanel.h; sourceTree = "<group>"; };
 		C30A0000000000000000000A /* VoiceInputPanel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceInputPanel.m; path = src/VoiceInputPanel.m; sourceTree = "<group>"; };
+		C30A00000000000000000011 /* VoiceSoundFeedback.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceSoundFeedback.h; path = src/VoiceSoundFeedback.h; sourceTree = "<group>"; };
+		C30A00000000000000000012 /* VoiceSoundFeedback.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceSoundFeedback.m; path = src/VoiceSoundFeedback.m; sourceTree = "<group>"; };
+		C30A00000000000000000013 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		C30A0000000000000000000B /* VoiceInputService.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VoiceInputService.h; path = src/VoiceInputService.h; sourceTree = "<group>"; };
 		C30A0000000000000000000C /* VoiceInputService.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VoiceInputService.m; path = src/VoiceInputService.m; sourceTree = "<group>"; };
 		C30A0000000000000000000D /* libtinyasr.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libtinyasr.a; path = tinyasr/dist/lib/libtinyasr.a; sourceTree = "<group>"; };
@@ -237,6 +244,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B200000000000000000020 /* InputMethodKit.framework in Frameworks */,
+				C30B00000000000000000018 /* QuartzCore.framework in Frameworks */,
 				B200000000000000000021 /* Carbon.framework in Frameworks */,
 				B200000000000000000022 /* Cocoa.framework in Frameworks */,
 				3833665322DC8160004BA2D1 /* JavaScriptCore.framework in Frameworks */,
@@ -253,6 +261,7 @@
 				38A9EAC722CB424F003CCF52 /* Carbon.framework in Frameworks */,
 				0D29160819519CE500C4CE58 /* AppKit.framework in Frameworks */,
 				8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */,
+				C30B00000000000000000008 /* QuartzCore.framework in Frameworks */,
 				E93074B70A5C264700470842 /* InputMethodKit.framework in Frameworks */,
 				DCF77A16FF93189F6E0F9759 /* Pods_hallelujah.framework in Frameworks */,
 				7A1E00000000000000000006 /* librime.1.dylib in Frameworks */,
@@ -306,6 +315,8 @@
 				C30A00000000000000000008 /* VoiceAudioCapture.m */,
 				C30A00000000000000000009 /* VoiceInputPanel.h */,
 				C30A0000000000000000000A /* VoiceInputPanel.m */,
+				C30A00000000000000000011 /* VoiceSoundFeedback.h */,
+				C30A00000000000000000012 /* VoiceSoundFeedback.m */,
 				C30A0000000000000000000B /* VoiceInputService.h */,
 				C30A0000000000000000000C /* VoiceInputService.m */,
 				C30A0000000000000000000F /* VoiceLanguageCatalog.h */,
@@ -326,6 +337,7 @@
 			isa = PBXGroup;
 			children = (
 				E93074B60A5C264700470842 /* InputMethodKit.framework */,
+				C30A00000000000000000013 /* QuartzCore.framework */,
 				29B97324FDCFA39411CA2CEA /* AppKit.framework */,
 				29B97325FDCFA39411CA2CEA /* Foundation.framework */,
 			);
@@ -672,6 +684,7 @@
 				C30B00000000000000000013 /* TinyAsrEngine.mm in Sources */,
 				C30B00000000000000000014 /* VoiceAudioCapture.m in Sources */,
 				C30B00000000000000000015 /* VoiceInputPanel.m in Sources */,
+				C30B00000000000000000017 /* VoiceSoundFeedback.m in Sources */,
 				C30B00000000000000000016 /* VoiceInputService.m in Sources */,
 				C30B00000000000000000041 /* VoiceLanguageCatalog.m in Sources */,
 			);
@@ -701,6 +714,7 @@
 				C30B00000000000000000003 /* TinyAsrEngine.mm in Sources */,
 				C30B00000000000000000004 /* VoiceAudioCapture.m in Sources */,
 				C30B00000000000000000005 /* VoiceInputPanel.m in Sources */,
+				C30B00000000000000000007 /* VoiceSoundFeedback.m in Sources */,
 				C30B00000000000000000006 /* VoiceInputService.m in Sources */,
 				C30B00000000000000000040 /* VoiceLanguageCatalog.m in Sources */,
 			);

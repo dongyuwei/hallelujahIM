@@ -13,6 +13,7 @@ NSString *const HIMPreferenceEnableVoiceInput = @"enableVoiceInput";
 NSString *const HIMPreferenceVoiceLanguage = @"voiceInputLanguage";
 NSString *const HIMPreferenceVoiceDownloadSource = @"voiceDownloadSource";
 NSString *const HIMPreferenceVoiceAutoCandidates = @"voiceAutoCandidates";
+NSString *const HIMPreferenceVoiceSoundEnabled = @"voiceSoundEnabled";
 
 void HIMRegisterDefaultPreferences(NSUserDefaults *preferences) {
     [preferences registerDefaults:@{
@@ -26,6 +27,7 @@ void HIMRegisterDefaultPreferences(NSUserDefaults *preferences) {
         HIMPreferenceEnableVoiceInput : @NO,
         HIMPreferenceVoiceLanguage : @"en",
         HIMPreferenceVoiceDownloadSource : @"auto",
-        HIMPreferenceVoiceAutoCandidates : @"zh-Hans,en"
+        HIMPreferenceVoiceAutoCandidates : @"zh-Hans,en",
+        HIMPreferenceVoiceSoundEnabled : @YES
     }];
 }
