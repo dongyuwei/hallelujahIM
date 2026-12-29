@@ -211,6 +211,7 @@
 		F1CDA2A41B55180A005086C6 /* InputController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = InputController.h; path = src/InputController.h; sourceTree = "<group>"; };
 
 		B200000000000000000001 /* PreferenceKeys.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PreferenceKeys.h; path = src/PreferenceKeys.h; sourceTree = "<group>"; };
+		B200000000000000000008 /* SentenceCapitalization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SentenceCapitalization.h; path = src/SentenceCapitalization.h; sourceTree = "<group>"; };
 		B200000000000000000002 /* PreferenceKeys.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PreferenceKeys.m; path = src/PreferenceKeys.m; sourceTree = "<group>"; };
 		B200000000000000000003 /* InputServices.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = InputServices.h; path = src/InputServices.h; sourceTree = "<group>"; };
 		B200000000000000000004 /* InputServices.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = InputServices.m; path = src/InputServices.m; sourceTree = "<group>"; };
@@ -277,6 +278,7 @@
 			children = (
 				386E1BFC22DC5A54000C6DCF /* ConversionEngine.h */,
 				B200000000000000000001 /* PreferenceKeys.h */,
+				B200000000000000000008 /* SentenceCapitalization.h */,
 				B200000000000000000002 /* PreferenceKeys.m */,
 				B200000000000000000003 /* InputServices.h */,
 				B200000000000000000004 /* InputServices.m */,

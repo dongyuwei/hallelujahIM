@@ -71,11 +71,11 @@
 
 ![preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/preference.png)
 
+- **Automatically capitalize sentences（句首自动大写）**：默认关闭，仅适用于智能英语模式。开启后，在文档开头、换行后或句末标点加空格后，输入 `hello` 会得到 `Hello`。常见缩写后不触发。自定义短语和混合大小写的单词保留原样。选中文字或应用无法提供所需上下文时，保持原有行为。
+
 # 开发指南
 
 构建、调试、测试、打包、数据存储与内部实现等开发相关内容，见 [dev-guide.md](dev-guide.md)（英文）。
-
-**句首自动大写**：在偏好设置启用 `Automatically capitalize sentences`（默认关闭）。智能英语模式会在文档开头、换行或句末标点加空格后自动大写新单词的首字母；普通单词、常见缩写及拼音模式不受影响。需要应用提供光标前的文本；不支持的应用保持原行为。
 
 ## 开源协议
 

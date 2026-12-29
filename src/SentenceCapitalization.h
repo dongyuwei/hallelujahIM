@@ -8,42 +8,46 @@
 static inline BOOL HIMShouldCapitalizeAtContext(NSString *context, BOOL includesStart) {
     if (!context)
         return NO;
-    NSInteger i = (NSInteger)context.length - 1;
+    NSUInteger i = context.length;
     BOOL hasSpace = NO;
+    BOOL hasClosingDelimiter = NO;
     NSCharacterSet *spaces = [NSCharacterSet whitespaceCharacterSet];
     NSCharacterSet *newlines = [NSCharacterSet newlineCharacterSet];
-    NSCharacterSet *opening = [NSCharacterSet characterSetWithCharactersInString:@"\"‘“("];
-    NSCharacterSet *closing = [NSCharacterSet characterSetWithCharactersInString:@"\"’”)"];
-    while (i >= 0) {
-        unichar c = [context characterAtIndex:(NSUInteger)i];
+    NSCharacterSet *opening = [NSCharacterSet characterSetWithCharactersInString:@"\"'‘“([{"];
+    NSCharacterSet *closing = [NSCharacterSet characterSetWithCharactersInString:@"’”)]}"];
+    while (i > 0) {
+        unichar c = [context characterAtIndex:i - 1];
         if ([newlines characterIsMember:c])
             return YES;
-        if ([spaces characterIsMember:c]) {
+        if ([spaces characterIsMember:c])
             hasSpace = YES;
-            i--;
-        } else if ([opening characterIsMember:c]) {
-            i--;
-        } else {
+        else if ([closing characterIsMember:c])
+            hasClosingDelimiter = YES;
+        else if (![opening characterIsMember:c])
             break;
-        }
-    }
-    if (i < 0)
-        return includesStart;
-    while (i >= 0 && [closing characterIsMember:[context characterAtIndex:(NSUInteger)i]])
         i--;
-    if (i < 0 || !hasSpace)
+    }
+    if (i == 0)
+        return includesStart && !hasClosingDelimiter;
+    if (!hasSpace)
         return NO;
-    unichar c = [context characterAtIndex:(NSUInteger)i];
+    unichar c = [context characterAtIndex:--i];
     if (c == '!' || c == '?')
         return YES;
     if (c != '.')
         return NO;
 
-    // Avoid the most common abbreviations and initialisms.
-    NSInteger end = i;
-    while (i > 0 && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[context characterAtIndex:(NSUInteger)(i - 1)]])
+    // Keep internal dots in initialisms, but exclude surrounding punctuation.
+    NSUInteger end = i;
+    NSCharacterSet *letters = [NSCharacterSet letterCharacterSet];
+    while (i > 0) {
+        unichar ch = [context characterAtIndex:i - 1];
+        BOOL internalDot = ch == '.' && i < end && i > 1 && [letters characterIsMember:[context characterAtIndex:i - 2]];
+        if (![letters characterIsMember:ch] && !internalDot)
+            break;
         i--;
-    NSString *token = [[context substringWithRange:NSMakeRange((NSUInteger)i, (NSUInteger)(end - i))] lowercaseString];
+    }
+    NSString *token = [[context substringWithRange:NSMakeRange(i, end - i)] lowercaseString];
     if (token.length == 1 || [token containsString:@"."])
         return NO;
     if ([@[ @"mr", @"mrs", @"ms", @"dr", @"prof", @"sr", @"jr", @"vs", @"etc" ] containsObject:token])
@@ -52,12 +56,12 @@ static inline BOOL HIMShouldCapitalizeAtContext(NSString *context, BOOL includes
 }
 
 static inline BOOL HIMShouldCapitalizeClient(id client) {
-    if (![client respondsToSelector:@selector(selectedRange)] || ![client respondsToSelector:@selector(attributedSubstringFromRange:)])
-        return NO;
     @try {
+        if (![client respondsToSelector:@selector(selectedRange)] || ![client respondsToSelector:@selector(attributedSubstringFromRange:)])
+            return NO;
         id<HIMSentenceContextClient> textClient = client;
         NSRange selection = [textClient selectedRange];
-        if (selection.location == NSNotFound || selection.length == NSNotFound)
+        if (selection.location == NSNotFound || selection.length != 0)
             return NO;
         if (selection.location == 0)
             return YES;
