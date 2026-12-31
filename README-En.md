@@ -18,6 +18,7 @@ hallelujahIM is an English input method for macOS with auto-suggestions, spell c
 8. **Pinyin to Chinese**: Press the right `Command` key to cycle into Pinyin input mode (enable `Enable pinyin (Rime) input` in Preferences first). Type Chinese pinyin and get Chinese hanzi candidates; `space` or a digit key commits the highlighted candidate, `Enter` commits it without a trailing space. The raw pinyin always occupies a configurable candidate position (the 2nd by default, configurable 1st–5th in Preferences); pressing its digit commits the typed input as-is (space follows the commit-word-with-space preference). Non-pinyin input can offer up to three English completions. These lead by default (`book`, `star`), but strong pinyin with a complete prefix of at least three letters covering at least 70% of the input puts three Chinese candidates first (`wend` → 稳定、温度、文档), keeping the English completions after them. Press right `Command` again to cycle back to intelligent English input mode.
 9. **Candidate panel skins**: six built-in skins — Matrix (default), Verdant, Carbon, Graphite, Tangerine and Classic — switchable from the `Skin` dropdown in the native Preferences window, applied live. The five colorful skins are cloned from [Remix-Design/Sogou-Input-Skin](https://github.com/Remix-Design/Sogou-Input-Skin)'s open-source design mockups.
 10. **Voice input**: powered by the open-source speech recognition model [tinyasr](https://github.com/dkaraush/tinyasr), supporting Chinese, English and many other languages, with automatic language detection. Off by default — enable it and download the model in Preferences, then tap the right `Option` key to start/stop dictation or press `Esc` to cancel. Results are committed directly as they are recognized.
+11. **Sentence auto-capitalization**: enable `Automatically capitalize sentences` in Preferences (off by default) to capitalize the first letter of sentences in intelligent English mode (document start, after a newline, or after sentence-ending punctuation); substitutions and mixed-case words like `iPhone` keep their casing.
 
 # download and install
 
@@ -56,8 +57,6 @@ Inspired by [hallelujah_autocompletion](https://daringfireball.net/2006/10/halle
 # preferences setting
 
 ![preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/preference.png)
-
-**Sentence capitalization**: Enable `Automatically capitalize sentences` in Preferences (off by default). Intelligent English mode capitalizes the first letter at the start of a document, after a newline, or after sentence-ending punctuation followed by a space. Common abbreviations and pinyin mode remain unchanged; clients that do not provide surrounding text keep the existing behavior.
 
 ## Development
 

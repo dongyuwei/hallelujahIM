@@ -22,6 +22,7 @@
 9. **拼音输入中文(Pinyin to Chinese)**：按`右Command` 键循环到拼音输入模式，输入拼音即可打出中文汉字，`空格` 或数字键提交高亮候选，`Enter` 回车键提交高亮候选（不附加空格）。用户当前输入的拼音会固定出现在候选列表的靠前位置（默认第 2 个，可在偏好设置中配置为第 1~5 个），按对应的数字键即可原样上屏（空格提交时同样遵循「自动附加空格」偏好）。当输入的字母串不可能是完整拼音时（如 `star`、`conside`，长度需 ≥4），面板默认显示前 3 个英文补全候选，且输入本身是词典词时排英文候选第 1 位（如 `book` 不会变成 `books`）；若完整拼音前缀至少有 3 个字母、覆盖输入的 70% 以上、尾部可视为简拼，且 Rime 有多个多字中文候选，则前 3 个中文候选排在英文补全之前，例如 `wend` 会优先显示“稳定、温度、文档”，英文补全仍保留在中文之后；`book`、`star`、`hello` 等仍保持英文优先。输入达 5 个字母且无前缀命中时退化为拼写纠正（如 `conectivity` → `connectivity`）；仍是合法拼音时（如 `zhongwen`、`women`）行为不变。再次按`右Command` 循环到智能英语模式。
 10. **候选面板皮肤**：内置 6 套候选面板皮肤 —— Matrix 矩阵（默认）、Verdant 青葱、Carbon 碳黑、Graphite 石墨、Tangerine 橘色、Classic 暗色，在偏好设置窗口的 `Skin` 下拉框中切换，即时生效。五套彩色皮肤的设计来自 [Remix-Design/Sogou-Input-Skin](https://github.com/Remix-Design/Sogou-Input-Skin) 的开源效果图。
 11. **语音输入**：基于开源语音识别模型 [tinyasr](https://github.com/dkaraush/tinyasr)，支持中文、英文等多种语言及自动语言检测。默认关闭，在偏好设置中开启并下载对应模型后，轻按右侧 `Option` 键即可开始/结束语音输入，按 `Esc` 取消；识别结果实时上屏。
+12. **句首自动大写**：在偏好设置中开启 `Automatically capitalize sentences`（默认关闭）后，智能英语模式会在文档开头、换行后或句末标点后自动大写首字母（输入 `hello` 得到 `Hello`）；自定义短语和 `iPhone` 这类混合大小写单词保持原样。
 
 # 下载与安装
 
@@ -70,8 +71,6 @@
 # 偏好设置
 
 ![preference](https://github.com/dongyuwei/hallelujahIM/blob/master/snapshots/preference.png)
-
-- **Automatically capitalize sentences（句首自动大写）**：默认关闭，仅适用于智能英语模式。开启后，在文档开头、换行后或句末标点加空格后，输入 `hello` 会得到 `Hello`。常见缩写后不触发。自定义短语和混合大小写的单词保留原样。选中文字或应用无法提供所需上下文时，保持原有行为。
 
 # 开发指南
 
