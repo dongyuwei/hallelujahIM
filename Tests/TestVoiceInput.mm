@@ -818,7 +818,7 @@ static uint32_t HIMReadUInt32LE(const uint8_t *p) { return (uint32_t)(p[0] | (p[
 
     PreferencesWindowController *wc = [[PreferencesWindowController alloc] initWithServices:services];
     XCTAssertEqualObjects([prefs stringForKey:HIMPreferenceVoiceDownloadSource], HIMVoiceDownloadSourceAuto);
-    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 713.0, 1.0);
+    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 739.0, 1.0);
 
     NSMutableArray<NSView *> *queue = [NSMutableArray arrayWithObject:wc.window.contentView];
     BOOL foundSourceLabel = NO;
@@ -843,7 +843,7 @@ static uint32_t HIMReadUInt32LE(const uint8_t *p) { return (uint32_t)(p[0] | (p[
 
     [prefs setObject:HIMVoiceAutoLanguage forKey:HIMPreferenceVoiceLanguage];
     [wc performSelector:NSSelectorFromString(@"reloadVoiceControls")];
-    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 883.0, 1.0);
+    XCTAssertEqualWithAccuracy(wc.window.contentView.frame.size.height, 909.0, 1.0);
 }
 
 - (void)testDownloadRetriesAfterBothSourcesFailWithBackoff {
