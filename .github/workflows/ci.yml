@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -58,7 +59,6 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: build
     runs-on: macos-latest
     permissions:
       contents: write
@@ -89,6 +89,9 @@ jobs:
             tinyasr/model-cache
             tinyasr/models-unpacked
           key: tinyasr-${{ steps.rustc.outputs.version }}-${{ hashFiles('scripts/get-tinyasr.sh') }}
+
+      - name: Run unit tests
+        run: sh unit-tests.sh
 
       - name: Build base app and four voice-model variants
         env:
